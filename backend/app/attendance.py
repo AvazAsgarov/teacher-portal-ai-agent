@@ -35,6 +35,8 @@ _WEEKDAYS = (
 )
 _NONE = Option(value="none", label="Heç biri")
 _DATE_QUESTION = "date"
+# "qalanları", "hamı", "digərləri", "başqa", "hər kəs", as names.normalize writes them.
+_THE_REST = re.compile(r"(?<!\w)(?:qalan|hami|diger|basqa|her kes)")
 
 
 class PupilStatus(BaseModel):
@@ -534,6 +536,9 @@ def _propose(
         )
         return NeedsChoice([question], resume)
 
+    # The rest of the class is reset only on the teacher's word, not on the model's.
+    if not _THE_REST.search(names.normalize(utterance)):
+        classes = [c.model_copy(update={"others": "unspecified"}) for c in classes]
     text = f"{base.utterance}\n{utterance}" if base else utterance
     on_card = {block.class_name for block in base.lessons} if base else set()
     entries, questions, dropped = _resolve(

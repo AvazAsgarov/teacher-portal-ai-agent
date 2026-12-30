@@ -640,3 +640,23 @@ def test_missing_lesson_is_worded_with_an_ordinal(conn: sqlite3.Connection) -> N
     found = outcome(conn, T, TUE, [ca("7B", ["Nihad"], periods=[6])])
     assert isinstance(found, Refused)
     assert found.message == "7B sinfinin həmin gün 6-cı dərsi yoxdur."
+
+
+# --- What the sentence itself says
+
+
+def test_others_present_needs_words_that_say_so(conn: sqlite3.Connection) -> None:
+    save(conn, ca("7B", ["Nihad"]))
+    wanted = entry("7B", "absent", ["Leyla"], others="present")
+    card = card_of(propose(conn, T, TUE, [wanted], "Leyla yoxdur"))
+    assert new_status(card, "Nihad", 1) == "absent"
+
+
+@pytest.mark.parametrize(
+    "rest", ["qalanları buradadır", "Hamı yerindədir", "digərləri dərsdədir", "başqa hər kəs var"]
+)
+def test_others_present_is_taken_from_the_sentence(conn: sqlite3.Connection, rest: str) -> None:
+    save(conn, ca("7B", ["Nihad"]))
+    wanted = entry("7B", "absent", ["Leyla"], others="present")
+    card = card_of(propose(conn, T, TUE, [wanted], f"Leyla yoxdur, {rest}"))
+    assert new_status(card, "Nihad", 1) == "present"
