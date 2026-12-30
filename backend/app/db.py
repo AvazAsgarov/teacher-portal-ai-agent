@@ -21,7 +21,8 @@ LOG_TABLES = ("runs", "steps")
 SCHEMA = {
     "teachers": """
         id integer primary key,
-        name text not null""",
+        name text not null,
+        address text not null""",  # how the portal addresses the teacher
     "classes": """
         id integer primary key,
         name text not null unique,

@@ -33,6 +33,7 @@ def _day(value: str | None) -> date:
 
 class Teacher(BaseModel):
     name: str
+    address: str  # "Əvəz müəllim"
 
 
 class Session(BaseModel):
@@ -46,11 +47,10 @@ class Session(BaseModel):
 @router.get("/session")
 def session(conn: Conn, teacher_id: TeacherId) -> Session:
     return Session(
-        teacher=Teacher(name=portal.teacher_name(conn, teacher_id)),
+        teacher=Teacher(**portal.teacher(conn, teacher_id)),
         today=clock.today(),
         classes=portal.class_names(conn, teacher_id),
-        # Without a model key the rule-based stand-in answers.
-        mode="live" if config.LLM_API_KEY else "offline",
+        mode=config.LLM_MODE,
         speech=bool(config.ELEVENLABS_API_KEY),
     )
 
