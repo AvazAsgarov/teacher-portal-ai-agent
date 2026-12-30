@@ -133,7 +133,7 @@ def _find(said: str, text: str, students: list[Student]) -> names.Match:
     if found.kind == "none":
         raise _Refusal("unknown_name", f"{said} adlı şagird tapılmadı.")
     heard = {s.id for s in names.mentions(text, students)}
-    in_sentence = names.normalize(said) in names.normalize(text)
+    in_sentence = _spoken(said, text)
     if not in_sentence and not any(s.id in heard for s in found.students):
         raise _Refusal("name_not_in_sentence", f"Cümlədə {said} adı yoxdur.")
     return found

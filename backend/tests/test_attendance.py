@@ -683,3 +683,13 @@ def test_surname_of_another_pupil_gives_no_false_warning(conn: sqlite3.Connectio
     picked = asked.questions[0].options[1]
     found = attendance.answer(conn, T, asked.resume, {asked.questions[0].id: picked.value})
     assert isinstance(found, Ready) and card_of(found).warnings == []
+
+
+def test_name_inside_another_word_is_not_in_the_sentence(conn: sqlite3.Connection) -> None:
+    found = outcome(conn, T, TUE, [ca("7B", ["Yusif"])], "Çinarə Yusifova yoxdur")
+    assert isinstance(found, Refused) and found.code == "name_not_in_sentence"
+
+
+@pytest.mark.parametrize("said", ["Nihadın", "Nihadla", "Nihad'ın", "Nihad—Leyla"])
+def test_case_endings_are_understood(conn: sqlite3.Connection, said: str) -> None:
+    assert card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"])], f"{said} yoxdur")).lessons
