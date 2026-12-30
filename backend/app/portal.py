@@ -351,7 +351,7 @@ def journal(conn: sqlite3.Connection, teacher_id: int) -> list[dict[str, Any]]:
     found = conn.execute(
         "select j.id, j.kind, j.utterance, j.before, j.after, j.created_at, j.undone_at,"
         " p.conversation_id from journal j left join proposals p on p.id = j.proposal_id"
-        " where j.teacher_id = ? order by j.created_at desc, j.id desc",
+        " where j.teacher_id = ? order by j.id desc",
         (teacher_id,),
     )
     entries = []
