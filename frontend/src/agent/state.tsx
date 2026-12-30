@@ -53,6 +53,8 @@ export function moveView(change: () => void) {
 const loadSession = () => api.session()
 const loadToday = () => api.timetable()
 
+const READABLE = 380 // ms
+
 export function AgentProvider({ children }: { children: ReactNode }) {
   const session = useLoad(loadSession)
   const [version, setVersion] = useState(0)
@@ -99,9 +101,19 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     if (turnsRef.current.length) begin()
     else moveView(begin)
     silk.mood = 'work'
+    // A step stays long enough to be read, even when the server is faster. The times shown are the real ones.
+    const pace = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : READABLE
+    let shown: Promise<void> = Promise.resolve()
     const onEvent = (e: AgentEvent) => {
+      const at = performance.now()
+      shown = shown.then(async () => {
+        show(e, at)
+        if (e.type === 'step' && pace && !control.signal.aborted) await new Promise((r) => setTimeout(r, pace))
+      })
+    }
+    const show = (e: AgentEvent, at: number) => {
       if (control.signal.aborted) return
-      if (e.type === 'step') return patchTurn(id, (t) => ({ ...t, steps: [...t.steps, { label: e.label, at: performance.now() }] }))
+      if (e.type === 'step') return patchTurn(id, (t) => ({ ...t, steps: [...t.steps, { label: e.label, at }] }))
       if (e.type === 'done') return
       if (e.type === 'error') { giveBack(); return patchTurn(id, (t) => ({ ...t, items: [...t.items, { type: 'error', text: e.message }] })) }
       if (e.type === 'card') {
@@ -115,16 +127,22 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       patchTurn(id, (t) => ({ ...t, items: [...t.items, e] }))
     }
     let stopped = false
+    let ended = 0
     try {
       conversation.current ??= api.newConversation().then((c) => c.conversation_id)
       const conversation_id = await conversation.current.catch((e) => { conversation.current = null; throw e })
       await api.chat({ ...body, conversation_id }, onEvent, control.signal)
+      ended = performance.now()
+      await shown
+      stopped = control.signal.aborted
     } catch (e) {
+      ended = performance.now()
+      await shown
       giveBack()
       stopped = control.signal.aborted
       if (!stopped) patchTurn(id, (t) => ({ ...t, items: [...t.items, { type: 'error', text: message(e) }] }))
     }
-    patchTurn(id, (t) => ({ ...t, running: false, stopped, ended: performance.now() }))
+    patchTurn(id, (t) => ({ ...t, running: false, stopped, ended }))
     if (running.current === control) {
       running.current = null
       silk.mood = 'rest'

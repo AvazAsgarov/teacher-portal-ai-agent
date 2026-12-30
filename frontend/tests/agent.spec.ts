@@ -68,6 +68,13 @@ test('saved data shows old and new values when it is corrected', async ({ page }
   await expect(cards(page).last()).toContainText('əvvəl: Yoxdur')
 })
 
+test('the closing words of the server stand above the card, not under it', async ({ page }) => {
+  await open(page)
+  await attendanceCard(page)
+  const words = await page.getByText('Kart hazırdır').boundingBox(), card = await cards(page).boundingBox()
+  expect(words!.y).toBeLessThan(card!.y)
+})
+
 test('typing "təsdiqlə" saves nothing', async ({ page }) => {
   await open(page)
   await attendanceCard(page)
@@ -175,7 +182,7 @@ test('B2 and B3: an answer with its source, and a refusal', async ({ page }) => 
   await expect(page.getByText('Mənbə: Cədvəl, 3 fevral')).toBeVisible()
   await say(page, '7C-nin ballarını göstər.')
   await expect(page.getByText('7C sizin sinfiniz deyil')).toBeVisible()
-  await page.getByRole('button', { name: /Addımlar: 1/ }).last().click()
+  await page.locator('.turn').last().getByRole('button', { name: /Addımlar: 1/ }).click()
   await expect(page.getByText('Sinif yoxlanılır')).toBeVisible()
 })
 

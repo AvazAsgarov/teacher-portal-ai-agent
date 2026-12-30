@@ -11,6 +11,7 @@ export function useMic(onText: (text: string) => void) {
   const [state, setState] = useState<MicState>('idle')
   const [error, setError] = useState('')
   const levels = useRef<number[]>([])
+  const heardAt = useRef(0)
   const [since, setSince] = useState(0)
   const live = useRef<{ recorder: MediaRecorder; close: () => void; keep: boolean } | null>(null)
 
@@ -42,8 +43,10 @@ export function useMic(onText: (text: string) => void) {
     const meter = setInterval(() => {
       analyser.getFloatTimeDomainData(wave)
       const rms = Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length)
-      silk.level = Math.min(1, rms * 7)
+      // Loudness is heard on a curve: a quiet voice must still move the line.
+      silk.level = Math.min(1, Math.max(0, Math.sqrt(rms) * 2 - 0.1))
       levels.current.push(silk.level)
+      heardAt.current = performance.now()
     }, 50)
     // Mono Opus at 32 kbit/s: the same transcript, back in about half the time.
     const opus = 'audio/webm;codecs=opus'
@@ -81,5 +84,5 @@ export function useMic(onText: (text: string) => void) {
     setState('listening')
   }, [finish, onText])
 
-  return { state, error, clearError: () => setError(''), levels, since, start, stop: () => finish(true), cancel: () => finish(false) }
+  return { state, error, clearError: () => setError(''), levels, heardAt, since, start, stop: () => finish(true), cancel: () => finish(false) }
 }

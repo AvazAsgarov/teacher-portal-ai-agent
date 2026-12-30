@@ -12,12 +12,13 @@ const WHY: Record<Problem, (r: ScoreRow, className: string) => string> = {
   formula: (r) => `Xanada bal əvəzinə düstur və ya mətn var${r.raw_score ? `: ${r.raw_score}` : ''}.`,
   overwrite: (r) => `Bu şagirdin artıq balı var: ${score(r.old)}.`,
 }
-const unreadable = (r: ScoreRow) => r.score === null && (r.problem === 'out_of_range' || r.problem === 'formula')
+/** The cell holds no usable score. Such a row may still carry the bad number itself, such as 105. */
+const unreadable = (r: ScoreRow) => r.problem === 'out_of_range' || r.problem === 'formula'
 
 /** What a row stands at now. The row's own fields decide what it needs; `problem` only explains why. */
 export function settle(r: ScoreRow, draft: Draft) {
   const d = draft.scores?.[r.row_id] ?? {}
-  const text = d.text ?? score(r.score)
+  const text = d.text ?? (unreadable(r) ? '' : score(r.score))
   const value = parseScore(text)
   const student = d.student_id ?? r.student_id
   const badScore = value === undefined || (value === null && (r.score !== null || unreadable(r)))

@@ -48,7 +48,7 @@ export function CardShell({ item, title, when, sentence, inked, warnings = [], c
           </>
         ) : status === 'saved' || status === 'undoing' ? (
           <>
-            <span className="seal"><Tick size={24} /></span>
+            <span className="seal"><Tick size={40} /></span>
             <div className="card-summary"><p className="done" role="status">{result!.message}</p>
               {error ? <p className="error-text" role="alert">{error}</p> : <Link to={page.to} onClick={() => setSheet(false)}>{page.label}</Link>}</div>
             {result!.can_undo && result!.journal_id !== null && (

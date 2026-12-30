@@ -133,7 +133,7 @@ function scoresCard(utterance: string): ScoresCard {
     const old = pupil ? target.scores.get(pupil.id) : undefined
     const wide = value > 100
     return {
-      row_id: String(i + 2), file_name: name, student_id: pupil?.id ?? null, name, score: wide ? null : value, raw_score: String(value),
+      row_id: String(i + 2), file_name: name, student_id: pupil?.id ?? null, name, score: value, raw_score: String(value),
       old: old?.score ?? null, old_note: old?.note ?? null, note,
       problem: name === 'Nərgiz Əlyeva' ? 'misspelled' : !pupil ? 'unknown' : wide ? 'out_of_range' : old?.score != null && old.score !== value ? 'overwrite' : null,
       suggestions: name === 'Nərgiz Əlyeva' ? [{ value: String(inClass('7B')[2].id), label: 'Nərgiz Əliyeva' }] : [],
@@ -221,7 +221,11 @@ async function answerAttendance(text: string, marks: { said: string; status: Sta
   const card = attendanceCard(text, marks.filter((m) => m.ids.length).map((m) => ({ id: m.ids[0], status: m.status })), base)
   for (const m of marks) if (!m.ids.length) card.warnings.push(`Cümlədə ${m.said} adı var, kartda yoxdur.`)
   emit({ type: 'card', ...store({ kind: 'attendance', card }) })
+  emit({ type: 'text', text: READY })
 }
+
+// The server closes a card with these words.
+const READY = 'Kart hazırdır: yoxlayın, sonra təsdiqləyin.'
 
 async function reply(text: string, fileId: string | undefined, emit: Emit) {
   const t = text.toLocaleLowerCase('az')
@@ -244,13 +248,15 @@ async function reply(text: string, fileId: string | undefined, emit: Emit) {
     await step('Fayl oxunur', 900)
     await step('Adlar 7B siyahısı ilə tutuşdurulur', 900)
     await step('Kart hazırlanır', 600)
-    return emit({ type: 'card', ...store({ kind: 'scores', card: scoresCard(text) }) })
+    emit({ type: 'card', ...store({ kind: 'scores', card: scoresCard(text) }) })
+    return emit({ type: 'text', text: READY })
   }
   if (/əvəzetmə|təlimdə/.test(t)) {
     await step('Cədvələ baxılır: 9 fevral', 850)
     await step('Əvvəlki sorğular yoxlanılır', 700)
     await step('Kart hazırlanır', 500)
-    return emit({ type: 'card', ...store({ kind: 'substitution', card: substitutionCard(addDays(TODAY, 7), /təlim/.test(t) ? 'Təlim' : null, text) }) })
+    emit({ type: 'card', ...store({ kind: 'substitution', card: substitutionCard(addDays(TODAY, 7), /təlim/.test(t) ? 'Təlim' : null, text) }) })
+    return emit({ type: 'text', text: READY })
   }
   if (/neçə dərs/.test(t)) {
     await step('Cədvələ baxılır: 3 fevral', 700)
@@ -377,7 +383,7 @@ export const fixtures: Api = {
     const emit: Emit = (e) => {
       if (signal.aborted) throw new DOMException('stopped', 'AbortError')
       if (e.type === 'step') steps.push(e.label)
-      else result = e.type === 'text' || e.type === 'answer' ? e.text : e.type === 'choice' ? 'Sual verildi' : e.type === 'card' ? 'Kart hazırlandı' : e.type === 'guide' ? 'Təlimat göstərildi' : e.type === 'error' ? e.message : result
+      else if (e.type !== 'text' || !result) result = e.type === 'text' || e.type === 'answer' ? e.text : e.type === 'choice' ? 'Sual verildi' : e.type === 'card' ? 'Kart hazırlandı' : e.type === 'guide' ? 'Təlimat göstərildi' : e.type === 'error' ? e.message : result
       onEvent(e)
     }
     await sleep(350)

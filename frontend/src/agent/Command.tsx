@@ -88,7 +88,7 @@ export function Command({ variant, onFocus }: { variant: 'hero' | 'bar'; onFocus
 function Listening({ mic }: { mic: ReturnType<typeof useMic> }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const clock = useRef<HTMLSpanElement>(null)
-  const { levels, since, state } = mic
+  const { levels, heardAt, since, state } = mic
   useEffect(() => {
     const el = canvas.current!
     const g = el.getContext('2d')!
@@ -104,17 +104,19 @@ function Listening({ mic }: { mic: ReturnType<typeof useMic> }) {
       g.clearRect(0, 0, w, h)
       const n = Math.floor(w / 6)
       const recent = levels.current.slice(-n)
+      // Between two readings the line keeps gliding, so the voice flows instead of jumping.
+      const glide = state === 'writing' || calm ? 0 : Math.min(1, (performance.now() - heardAt.current) / 50)
       for (let i = 0; i < n; i++) {
         const v = recent[recent.length - n + i]
         // While it is being written down, the voice settles into a line and a slow light reads along it.
         const t = state === 'writing' ? (performance.now() - began) / 1000 : 0
         const settle = Math.exp(-t * 3)
         const read = calm ? 1 : Math.exp(-(((i / n - ((t * 0.55) % 1.3) + 0.15) * 7) ** 2))
-        const bar = v === undefined ? 3 : Math.max(3, Math.min(1, v * 1.6) * h * settle)
-        g.globalAlpha = state === 'writing' ? 0.25 + 0.75 * Math.max(settle, read) : 1
+        const bar = v === undefined ? 3 : Math.max(3, v * h * settle * (i === n - 1 && glide ? glide : 1))
+        g.globalAlpha = (state === 'writing' ? 0.25 + 0.75 * Math.max(settle, read) : 1) * Math.min(1, (i + 1) / 24)
         g.fillStyle = v === undefined && state !== 'writing' ? '#c3cadd' : '#2742b8'
         g.beginPath()
-        g.roundRect(i * 6, (h - bar) / 2, 3, bar, 1.5)
+        g.roundRect((i + 1 - glide) * 6 - 3, (h - bar) / 2, 3, bar, 1.5)
         g.fill()
       }
       if (clock.current && state === 'listening') {
@@ -124,7 +126,7 @@ function Listening({ mic }: { mic: ReturnType<typeof useMic> }) {
     }
     draw()
     return () => cancelAnimationFrame(frame)
-  }, [levels, since, state])
+  }, [levels, heardAt, since, state])
   return (
     <div className="listening">
       <span role="status">{state === 'writing' ? 'Yazıya çevrilir' : 'Dinləyirəm'}</span>

@@ -28,11 +28,14 @@ export function Thread() {
 }
 
 function TurnView({ turn }: { turn: Turn }) {
+  // The server's closing words come after the card; they introduce it, so they stand above it.
+  const order = turn.items.map((_, i) => i)
+  if (turn.items.some((i) => i.type === 'card')) order.sort((a, b) => Number(turn.items[a].type === 'card') - Number(turn.items[b].type === 'card'))
   return (
     <section className="turn">
       <div className="said"><p>{turn.text}</p>{turn.file && <span className="file-chip"><FileXls weight="fill" /> <span>{turn.file}</span></span>}</div>
       <Steps turn={turn} />
-      {turn.items.map((item, i) => <div className="item" key={i}><ItemView item={item} turn={turn} index={i} /></div>)}
+      {order.map((i) => <div className="item" key={i}><ItemView item={turn.items[i]} turn={turn} index={i} /></div>)}
       {turn.stopped && <p className="stopped">Dayandırıldı. Heç nə yadda saxlanmadı.</p>}
     </section>
   )
