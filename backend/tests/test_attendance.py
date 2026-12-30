@@ -1,7 +1,7 @@
 import sqlite3
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from threading import Barrier
 from typing import Any
@@ -619,3 +619,24 @@ def test_http_manual_attendance(client: TestClient, tmp_db: str) -> None:
     )
     future = {**body, "date": "2027-02-03"}
     assert client.post("/api/manual/attendance", json=future).status_code == 422
+
+
+# --- Bells and wording
+
+
+@pytest.mark.parametrize(("now", "started"), [((9, 24), False), ((9, 25), True)])
+def test_lesson_starts_by_the_bell(
+    conn: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    now: tuple[int, int],
+    started: bool,
+) -> None:
+    monkeypatch.setattr(clock, "display_now", lambda: datetime.combine(TUE, time(*now)))
+    card = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"], periods=[2])]))
+    assert card.lessons[0].started is started
+
+
+def test_missing_lesson_is_worded_with_an_ordinal(conn: sqlite3.Connection) -> None:
+    found = outcome(conn, T, TUE, [ca("7B", ["Nihad"], periods=[6])])
+    assert isinstance(found, Refused)
+    assert found.message == "7B sinfinin həmin gün 6-cı dərsi yoxdur."

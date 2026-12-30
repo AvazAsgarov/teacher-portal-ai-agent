@@ -4,12 +4,13 @@ import json
 import re
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
 from app import clock, names, portal, proposals
+from app.bells import PERIODS
 from app.contracts import (
     AttendanceCard,
     AttendanceEdits,
@@ -21,6 +22,7 @@ from app.contracts import (
 )
 from app.db import Student
 from app.proposals import Applied, InvalidEdits, NeedsChoice, Outcome, Ready, Refused, Stale
+from app.text import ordinal
 
 _WEEKDAYS = (
     "bazar ertəsi",
@@ -33,9 +35,6 @@ _WEEKDAYS = (
 )
 _NONE = Option(value="none", label="Heç biri")
 _DATE_QUESTION = "date"
-# Assumed bells: the first lesson starts at 08:00 and a new one every 55 minutes.
-_FIRST_BELL = time(8, 0)
-_BELL_STEP = timedelta(minutes=55)
 
 
 class PupilStatus(BaseModel):
@@ -199,7 +198,8 @@ def _lessons_of(entry: _Entry, taught: list[portal.Lesson]) -> list[portal.Lesso
         missing = sorted(set(entry.periods) - {t.period for t in lessons})
         if missing:
             raise _Refusal(
-                "no_lesson", f"{entry.class_name} sinfinin həmin gün {missing[0]}-ci dərsi yoxdur."
+                "no_lesson",
+                f"{entry.class_name} sinfinin həmin gün {ordinal(missing[0])} dərsi yoxdur.",
             )
         lessons = [t for t in lessons if t.period in entry.periods]
     if not lessons:
@@ -232,7 +232,7 @@ def _corrected_lessons(
 
 
 def _started(lesson: portal.Lesson) -> bool:
-    bell = datetime.combine(lesson.date, _FIRST_BELL) + (lesson.period - 1) * _BELL_STEP
+    bell = datetime.combine(lesson.date, PERIODS[lesson.period][0])
     return clock.display_now() >= bell
 
 
