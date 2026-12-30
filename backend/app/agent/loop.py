@@ -10,13 +10,16 @@ import re
 import sqlite3
 import time
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
+from weakref import WeakValueDictionary
 
 from app import clock, names, portal, sheets
 from app.agent import conversation, llm, prompt, tools, trace
 from app.agent.conversation import CHOICE_PREFIX, Conversation
 from app.contracts import (
     AnswerEvent,
+    AttendanceCard,
     CardEvent,
     ChoiceEvent,
     DoneEvent,
@@ -25,6 +28,7 @@ from app.contracts import (
     GuideEvent,
     Question,
     ScoresCard,
+    Status,
     StepEvent,
     SubstitutionCard,
     TextEvent,
@@ -40,16 +44,21 @@ _CLAIM_ANSWER = (
 )
 _READING = "Cümləni oxuyuram"
 _PREPARING = "Kartı hazırlayıram"
-# The model says that something is done. Written as names.normalize writes it.
+# The model says that something is done: "yazdım", "göndərildi", "qeyd edilib", "təsdiqlənmişdir".
+# Written as names.normalize writes it. "Yazdığınız", "saxlanmayıb", "göndərildikdən" are no claims.
+_MINE = r"(?:[dt][iu](?:m|k|q)|m[iu]s(?:em|am|ik|iq|uq))"  # first person
+_DONE = rf"(?:{_MINE}|[dt][iu]|m[iu]sd[iu]r|[iu]b(?:d[iu]r)?)"
 _CLAIM = re.compile(
-    r"yadda saxla(?!nmay|ma)\w*(?:di|dim|dik|ib|mis(?:am|iq|dir))\b"
-    r"|(?:qeyd|tesdiq|elave|legv) (?:etdi\w*|edildi|olundu|edilib|olunub)"
-    r"|tesdiqle(?:ndi|dim|nib|dik)|gonder(?:ildi|dim|ilib|dik)|kocur(?:uldu|dum|ulub|duk)"
-    r"|deyisdir(?:ildi|dim|ilib)|\bsaved\b"
+    rf"(?<!\w)(?:"
+    rf"(?:qeyde?|tesdiq|elave|legv|daxil|redakte) (?:et|ed|edil|olun|al|alin){_DONE}"
+    rf"|(?:yaz|gonder|kocur|saxla|sil|duzelt|tesdiqle|deyis|deyisdir){_MINE}"
+    rf"|(?:yazil|gonderil|kocurul|saxlan|saxlanil|silin|duzeldil|tesdiqlen|deyis|deyisdiril){_DONE}"
+    r"|saved|sent)(?!\w)"
 )
-_FILLERS = {"beli", "he", "secirem", "olan", "o", "odur", "adli", "sinif", "sinfinden"}
 
 log = logging.getLogger(__name__)
+# One lock for each conversation that is being answered; it goes away with its last user.
+_LOCKS: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
 class _Failed(Exception):
@@ -67,42 +76,51 @@ async def run(
     choices: dict[str, str] | None = None,
     file_id: str | None = None,
 ) -> AsyncIterator[Event]:
-    """Raises `NotAllowed` before the first event when the conversation is not the teacher's."""
-    talk = conversation.load(conn, teacher_id, conversation_id)
-    if text and talk.pending and not choices:
-        choices = _typed_choice(tools.questions(talk.pending), text)
-    if choices is not None:
-        text = None
-    record = trace.Log(conn, conversation_id, text or _chosen(talk, choices or {}), client.label)
-    try:
+    """The events of one request. Whatever breaks, the last one is `done`."""
+    # Two messages at once: the second waits, and then sees the card of the first.
+    async with _LOCKS.setdefault(conversation_id, asyncio.Lock()):
+        record: trace.Log | None = None
         try:
+            talk = conversation.load(conn, teacher_id, conversation_id)
+            status: Status | None = None
+            if text and talk.pending and not choices:
+                if typed := tools.typed_answer(talk.pending, text):
+                    choices, status = typed
             if choices is not None:
-                events = _after_choice(conn, talk, record, choices)
+                text = None
+            said = text or _chosen(talk, choices or {}, status)
+            record = trace.Log(conn, conversation_id, said, client.label)
+            if choices is not None:
+                events = _after_choice(conn, talk, record, choices, status)
             else:
                 events = _after_text(conn, client, talk, record, text or "", file_id)
             async for event in events:
                 _note(record, event)
                 yield event
-        except (llm.LLMUnavailable, _Failed) as failed:
-            code = failed.code if isinstance(failed, _Failed) else "unavailable"
-            record.error = f"{code}: {failed}"
-            event = ErrorEvent(code=code, message=_UNAVAILABLE)
-            _note(record, event)
+        except Exception as problem:
+            event, reason = _explain(problem)
+            if record:
+                record.error = reason
+                _note(record, event)
             yield event
-        except (portal.NotAllowed, sheets.BadFile) as refused:
-            event = ErrorEvent(code="refused", message=str(refused))
-            record.error = str(refused)
-            _note(record, event)
-            yield event
-        except Exception as error:
-            log.exception("The agent failed")
-            record.error = type(error).__name__
-            event = ErrorEvent(code="internal", message=_UNAVAILABLE)
-            _note(record, event)
-            yield event
-    finally:
-        record.finish()
-    yield DoneEvent(run_id=record.run_id)
+        finally:
+            if record:
+                record.finish()
+        yield DoneEvent(run_id=record.run_id if record else 0)
+
+
+def _explain(problem: Exception) -> tuple[ErrorEvent, str]:
+    """What the teacher reads, and what the log keeps."""
+    if isinstance(problem, portal.NotAllowed | sheets.BadFile):
+        return ErrorEvent(code="refused", message=str(problem)), str(problem)
+    if isinstance(problem, llm.LLMUnavailable):
+        code, reason = "unavailable", f"unavailable: {problem}"
+    elif isinstance(problem, _Failed):
+        code, reason = problem.code, f"{problem.code}: {problem}"
+    else:
+        log.error("The agent failed", exc_info=problem)
+        code, reason = "internal", type(problem).__name__
+    return ErrorEvent(code=code, message=_UNAVAILABLE), reason
 
 
 def _note(record: trace.Log, event: Event) -> None:
@@ -131,23 +149,6 @@ def _note(record: trace.Log, event: Event) -> None:
 # --- A choice ----------------------------------------------------------------------------------
 
 
-def _typed_choice(questions: list[Question], text: str) -> dict[str, str] | None:
-    """The answer when the teacher typed or said it: only words of one single option."""
-    if len(questions) != 1:
-        return None
-    said = [w for w in re.findall(r"\w+", names.normalize(text)) if w not in _FILLERS]
-    fits = []
-    for option in questions[0].options:
-        label = re.findall(r"\w+", names.normalize(option.label))
-        if said and all(any(w == part or _inflected(w, part) for part in label) for w in said):
-            fits.append(option.value)
-    return {questions[0].id: fits[0]} if len(fits) == 1 else None
-
-
-def _inflected(word: str, part: str) -> bool:
-    return len(part) > 3 and word.startswith(part) and len(word) - len(part) <= 3
-
-
 def _labels(questions: list[Question], choices: dict[str, str]) -> list[str] | None:
     """The chosen labels, or None when the choices do not answer these questions."""
     found = []
@@ -156,31 +157,37 @@ def _labels(questions: list[Question], choices: dict[str, str]) -> list[str] | N
         if not label:
             return None
         found.append(label)
-    return found if set(choices) == {q.id for q in questions} else None
+    return found if found and set(choices) == {q.id for q in questions} else None
 
 
-def _chosen(talk: Conversation, choices: dict[str, str]) -> str:
+def _chosen(talk: Conversation, choices: dict[str, str], status: Status | None) -> str:
     labels = _labels(tools.questions(talk.pending), choices) if talk.pending else None
-    return CHOICE_PREFIX + ", ".join(labels or ["?"])
+    said = [tools.STATUS_NAMES[status].lower()] if status else []
+    return CHOICE_PREFIX + ", ".join([*(labels or ["?"]), *said])
 
 
 async def _after_choice(
-    conn: sqlite3.Connection, talk: Conversation, record: trace.Log, choices: dict[str, str]
+    conn: sqlite3.Connection,
+    talk: Conversation,
+    record: trace.Log,
+    choices: dict[str, str],
+    status: Status | None,
 ) -> AsyncIterator[Event]:
     if not talk.pending or _labels(tools.questions(talk.pending), choices) is None:
         yield ErrorEvent(code="no_choice", message=_NO_CHOICE)
         return
     label = "Seçiminizi nəzərə alıram"
     yield StepEvent(label=label)
-    talk.messages.append({"role": "user", "content": _chosen(talk, choices)})
+    talk.messages.append({"role": "user", "content": _chosen(talk, choices, status)})
     # The file is needed again when the question was about its scores.
     table = tools.table(conn, talk.teacher_id, talk.file_id)
     ctx = _context(conn, talk, record, "", table)
     started = time.monotonic()
-    result = tools.answer(conn, ctx, talk.pending, choices)
+    pending = tools.with_status(talk.pending, choices, status) if status else talk.pending
+    result = tools.answer(conn, ctx, pending, choices)
     record.step("choice", started, _outcome(result), label, str(choices))
-    talk.pending = None
-    for event in _finish_turn(conn, talk, record, [result]):
+    talk.pending = tools.only_owed(pending.get("owed", []))
+    for event in _finish_turn(conn, talk, ctx, [result]):
         yield event
 
 
@@ -226,10 +233,24 @@ async def _after_text(
         conversation.save(conn, talk)  # the file stays, even if the model does not answer
     talk.messages.append({"role": "user", "content": text})
     shown = False  # whether the teacher has already got an answer
+    missing: list[str] = []  # tools that failed while other parts of the request were shown
     for number in range(MAX_CALLS):
-        reply = await _ask(conn, client, talk, record, ctx, ends, _READING if not number else None)
-        if reply.finish_reason == "length":
-            raise _Failed("too_long")
+        try:
+            label = _READING if not number else None
+            reply = await _ask(conn, client, talk, record, ctx, ends, label)
+            if reply.finish_reason == "length":
+                raise _Failed("too_long")
+        except (llm.LLMUnavailable, _Failed) as failed:
+            if not missing:
+                raise
+            record.error = f"part missing: {failed}"
+            reply = llm.Reply()
+        if missing:  # only what failed counts now: the rest is already on the screen
+            again = [call for call in reply.tool_calls if call.name in missing]
+            if not again:
+                yield _tell_missing(conn, talk, missing)
+                return
+            reply = replace(reply, tool_calls=again)
         if not reply.tool_calls:
             if not reply.text and not shown:
                 raise _Failed("empty")
@@ -271,11 +292,27 @@ async def _after_text(
             for call, result in zip(reply.tool_calls, results, strict=True)
         ]
         shown = shown or any(result.event for result in results)
-        for event in _finish_turn(conn, talk, record, results):
+        failed_now = [c.name for c, r in zip(reply.tool_calls, results, strict=True) if r.failed]
+        stops = any(result.stop for result in results)
+        # A second card of a kind would replace the first, so that part is not tried again.
+        shown_now = {c.name for c, r in zip(reply.tool_calls, results, strict=True) if r.stop}
+        retry = stops and not missing and bool(failed_now) and shown_now.isdisjoint(failed_now)
+        for event in _finish_turn(conn, talk, ctx, results, closes=stops and not failed_now):
             yield event
-        if any(result.stop for result in results):
+        if failed_now and (missing or (stops and not retry)):
+            yield _tell_missing(conn, talk, failed_now)
             return
+        if stops and not retry:
+            return
+        missing = failed_now if retry else []
     raise _Failed("too_many_steps")
+
+
+def _tell_missing(conn: sqlite3.Connection, talk: Conversation, tool_names: list[str]) -> TextEvent:
+    said = tools.not_prepared(tool_names)
+    talk.messages.append({"role": "assistant", "content": said})
+    conversation.save(conn, talk)
+    return TextEvent(text=said)
 
 
 async def _ask(
@@ -311,8 +348,10 @@ async def _ask(
 
 
 def _checked(text: str) -> str:
-    """The model's text, unless it claims to have saved or sent something."""
-    return _CLAIM_ANSWER if _CLAIM.search(names.normalize(text)) else text
+    """The model's text, unless it claims to have saved or sent something. A question does not."""
+    sentences = re.findall(r"[^.!?\n]+[.!?]*", text)
+    claims = any(_CLAIM.search(names.normalize(s)) for s in sentences if not s.endswith("?"))
+    return _CLAIM_ANSWER if claims else text
 
 
 def _outcome(result: tools.ToolResult) -> str:
@@ -330,33 +369,51 @@ def _under(card: CardEvent) -> str:
     return "Kart hazırdır: yoxlayın, sonra təsdiqləyin."
 
 
+def _about_scores(pending: dict[str, Any]) -> bool:
+    return bool(pending["kind"] == "assessment")
+
+
 def _finish_turn(
     conn: sqlite3.Connection,
     talk: Conversation,
-    record: trace.Log,
+    ctx: tools.Context,
     results: list[tools.ToolResult],
+    closes: bool = True,
 ) -> list[Event]:
     """Remember what the tools did and give their events. Nothing is shown before it is kept."""
     events: list[Event] = []
     texts: list[str] = []
+    notes: list[str] = []
     for result in results:
         event = result.event
         if event is None:
             continue
-        if isinstance(event, CardEvent):
-            talk.card_ids[event.kind] = event.card.proposal_id
-            events.append(StepEvent(label=_PREPARING))
-            texts.append(f"{_under(event)} {result.note}".strip())
         if isinstance(event, ChoiceEvent) and result.pending is not None:
             asked: list[dict[str, Any]] = [q.model_dump() for q in event.questions]
-            talk.pending = {**result.pending, "questions": asked}
-        elif isinstance(event, CardEvent) and event.kind != "substitution":
-            talk.pending = None  # a newer card has answered the old question
+            owed = tools.owed(talk.pending)
+            talk.pending = {**result.pending, "questions": asked, "owed": owed}
+        elif isinstance(event, CardEvent):
+            left = tools.owed(talk.pending)
+            if isinstance(event.card, AttendanceCard):
+                card = tools.warn_about(conn, talk.teacher_id, event.card, left)
+                event = CardEvent(kind=event.kind, card=card)
+                left = []
+            answered = tools.is_about_attendance if event.kind == "attendance" else _about_scores
+            if talk.pending and event.kind != "substitution" and answered(talk.pending):
+                talk.pending = tools.only_owed(left)  # a newer card has answered the old question
+            talk.card_ids[event.kind] = event.card.proposal_id
+            events.append(StepEvent(label=_PREPARING))
+            notes.append(f"{result.note} {tools.replaced(ctx.cards, event)}".strip())
+            texts.append(_under(event))
         events.append(event)
     if texts:
         said = texts[0] if len(texts) == 1 else "Kartlar hazırdır: yoxlayın, sonra təsdiqləyin."
-        events.append(TextEvent(text=said))
-    if any(result.stop for result in results) and talk.messages[-1]["role"] != "assistant":
+        events.append(TextEvent(text=" ".join([said, *filter(None, notes)])))
+    if (
+        closes
+        and any(result.stop for result in results)
+        and talk.messages[-1]["role"] != "assistant"
+    ):
         spoken = [e.text for e in events if isinstance(e, TextEvent | AnswerEvent)]
         asked_for = [q.text for e in events if isinstance(e, ChoiceEvent) for q in e.questions]
         talk.messages.append(

@@ -29,6 +29,7 @@ from app import (
 from app.agent.conversation import LastCard
 from app.agent.llm import ToolCall
 from app.agent.prompt import WEEKDAYS
+from app.agent.words import lessons_said, spoken, status_of
 from app.contracts import (
     AnswerEvent,
     AttendanceCard,
@@ -39,6 +40,8 @@ from app.contracts import (
     Kind,
     Option,
     Question,
+    ScoresCard,
+    Status,
     SubstitutionCard,
     TextEvent,
 )
@@ -101,9 +104,11 @@ SCHEMAS: list[dict[str, Any]] = [
     ),
     _tool(
         "get_scores",
-        "Show saved scores of one class with the average.",
+        "Show saved scores of one class with the average, or of one pupil.",
         {
-            "class_name": _CLASS,
+            "class_name": _optional(
+                _STRING, "The class as said. The portal finds a pupil's class."
+            ),
             "assessment": _optional(_STRING, "Assessment title, for example KSQ-1."),
             "below": _optional(_INTEGER, "Only scores strictly below this number."),
             "above": _optional(_INTEGER, "Only scores strictly above this number."),
@@ -118,7 +123,9 @@ SCHEMAS: list[dict[str, Any]] = [
     _tool(
         "propose_attendance",
         "Prepare an attendance card for one day. Saves nothing. One call holds every class and"
-        " pupil of the sentence.",
+        " pupil of the sentence. Lessons with different statuses are separate entries of classes:"
+        " “Elvin 2-ci dərsdə yox idi, 1-cidə var idi” is one entry with periods [2] and absent,"
+        " and one with periods [1] and present.",
         {
             "date": _DATE,
             "corrects_card": _CORRECTS,
@@ -127,7 +134,9 @@ SCHEMAS: list[dict[str, Any]] = [
                 "items": _object(
                     {
                         "class_name": _optional(_STRING, "The class as said."),
-                        "periods": _optional(_PERIODS, "Lesson periods, only if named."),
+                        "periods": _optional(
+                            _PERIODS, "Lesson periods this entry is about, only if named."
+                        ),
                         "others": _said(
                             {"type": "string", "enum": ["present", "unspecified"]},
                             "present ONLY if the teacher said that the rest are here"
@@ -210,7 +219,7 @@ class _Attendance(_Arguments):
 
 
 class _Scores(_Arguments):
-    class_name: str
+    class_name: str | None
     assessment: str | None
     below: int | None
     above: int | None
@@ -256,7 +265,7 @@ class Context:
     cards: dict[str, LastCard] = field(default_factory=dict)
     last_pupils: list[Student] = field(default_factory=list)
     table: sheets.Table | None = None
-    told_names: bool = False  # the model was already told that a name is not in the sentence
+    told: set[str] = field(default_factory=set)  # mistakes the model was already told about
 
 
 @dataclass(frozen=True)
@@ -266,11 +275,12 @@ class ToolResult:
     stop: bool = False
     note: str = ""  # one more sentence under the card
     pending: dict[str, Any] | None = None  # how to go on after the teacher's choice
+    failed: bool = False  # nothing was shown: the model has to try again
 
 
 def error(text: str) -> ToolResult:
     """Something the model can correct by itself."""
-    return ToolResult(f"Error: {text}")
+    return ToolResult(f"Error: {text}", failed=True)
 
 
 def _refusal(message: str) -> ToolResult:
@@ -383,24 +393,27 @@ def _get_attendance(conn: sqlite3.Connection, ctx: Context, args: _Attendance) -
 
 
 def _get_scores(conn: sqlite3.Connection, ctx: Context, args: _Scores) -> ToolResult:
-    class_name = _own_class(conn, ctx, args.class_name)
+    class_name = _own_class(conn, ctx, args.class_name) if args.class_name else None
+    pupil: Student | None = None
+    if args.pupil:
+        # A class the sentence does not name is the model's guess.
+        named = class_name if class_name and _says_class(ctx.utterance, class_name) else None
+        found_pupil = _one_pupil(conn, ctx, args, named)
+        if isinstance(found_pupil, ToolResult):
+            return found_pupil
+        pupil = found_pupil
+        class_name = pupil.class_name
+    if class_name is None:
+        return _refusal("Hansı sinif? Sinfin adını yazın, məsələn: “7B-nin ballarını göstər.”")
     found = portal.score_summary(conn, ctx.teacher_id, class_name, args.assessment, args.below)
     rows = [line for line in found.rows if args.above is None or line.score > args.above]
     head = f"{class_name}, {found.title}"
-    if args.pupil:
-        match = names.match(args.pupil, students(conn, ctx.teacher_id, class_name))
-        if match.kind == "none":
-            return _refusal(f"{class_name} sinfində {args.pupil} adlı şagird tapılmadı.")
-        wanted = {s.id for s in match.students}
-        rows = [line for line in rows if line.student_id in wanted]
-        if match.kind == "suggest":
-            text = f"{head}: dəqiq belə ad yoxdur, oxşar adlar göstərilir."
-        elif not rows:
-            text = f"{head}: bu şagird üçün uyğun bal yoxdur."
-        elif len(rows) == 1:
+    if pupil:
+        rows = [line for line in rows if line.student_id == pupil.id]
+        if rows:
             text = f"{head}: {rows[0].name} {_number(rows[0].score)} bal alıb."
         else:
-            text = f"{head}: bu adda {len(rows)} şagird var."
+            text = f"{head}: {_full_name(pupil)} üçün uyğun bal yoxdur."
     elif found.average is None:
         text = f"{head}: hələ bal daxil edilməyib."
     elif args.below is not None or args.above is not None:
@@ -416,6 +429,26 @@ def _get_scores(conn: sqlite3.Connection, ctx: Context, args: _Scores) -> ToolRe
     return _answer(text, ["Şagird", "Bal"], shown, f"Ballar, {head}")
 
 
+def _one_pupil(
+    conn: sqlite3.Connection, ctx: Context, args: _Scores, class_name: str | None
+) -> Student | ToolResult:
+    """The pupil a score question is about, or a question to the teacher."""
+    own = students(conn, ctx.teacher_id, class_name)
+    if names.normalize(str(args.pupil)) in _THAT_PUPIL:
+        fits, sure = ctx.last_pupils, True
+        if not fits:
+            return _refusal("Kimi nəzərdə tutursunuz? Şagirdin adını yazın.")
+    else:
+        match = names.match(str(args.pupil), own)
+        fits, sure = match.students, match.kind != "suggest"
+        if not fits:
+            where = f"{class_name} sinfində " if class_name else ""
+            return _refusal(f"{where}{args.pupil} adlı şagird tapılmadı.")
+    if len(fits) == 1 and sure:
+        return fits[0]
+    return _ask_pupil(_SCORES_OF, "Hansı şagirdin balını göstərim?", fits, args, ctx.utterance)
+
+
 def _get_help(conn: sqlite3.Connection, ctx: Context, args: _Help) -> ToolResult:
     article = help.load().get(args.article)
     if article is None:
@@ -429,7 +462,9 @@ def _get_help(conn: sqlite3.Connection, ctx: Context, args: _Help) -> ToolResult
 _THAT_PUPIL = {"o", "onu", "onun", "ona", "hemin", "hemin sagird"}
 _NOBODY = Option(value="none", label="Heç biri")
 _WHO = "who"
+_SCORES_OF = "scores_of"
 _ASSESSMENT = "assessment"
+_OWED = "owed"  # no question any more, only pupils of a request that was left behind
 _MIN_LIKENESS = 60  # as for the suggestions of app.names
 
 
@@ -448,6 +483,18 @@ def students(
 
 def _full_name(student: Student) -> str:
     return f"{student.first_name} {student.last_name}"
+
+
+def _ask_pupil(
+    kind: str, text: str, fits: list[Student], args: _Arguments, utterance: str
+) -> ToolResult:
+    options = [Option(value=str(s.id), label=f"{_full_name(s)} ({s.class_name})") for s in fits]
+    return ToolResult(
+        f"The teacher was asked: {text}",
+        ChoiceEvent(questions=[Question(id=kind, text=text, options=[*options, _NOBODY])]),
+        stop=True,
+        pending={"kind": kind, "args": args.model_dump(mode="json"), "utterance": utterance},
+    )
 
 
 def _outcome(kind: Kind, outcome: proposals.Outcome) -> ToolResult:
@@ -486,25 +533,8 @@ def _name_that_pupil(
             if not fits:
                 return _refusal("Kimi nəzərdə tutursunuz? Şagirdin adını yazın.")
             if len(fits) > 1:
-                question = Question(
-                    id=_WHO,
-                    text="Hansı şagirdi nəzərdə tutursunuz?",
-                    options=[
-                        Option(value=str(s.id), label=f"{_full_name(s)} ({s.class_name})")
-                        for s in fits
-                    ]
-                    + [_NOBODY],
-                )
-                return ToolResult(
-                    f"The teacher was asked: {question.text}",
-                    ChoiceEvent(questions=[question]),
-                    stop=True,
-                    pending={
-                        "kind": _WHO,
-                        "args": args.model_dump(mode="json"),
-                        "utterance": ctx.utterance,
-                    },
-                )
+                text = "Hansı şagirdi nəzərdə tutursunuz?"
+                return _ask_pupil(_WHO, text, fits, args, ctx.utterance)
             said.name = _full_name(fits[0])
             if said.name not in ctx.utterance:
                 ctx.utterance += f" ({said.name})"  # the card shows who was meant
@@ -521,6 +551,27 @@ UNCLEAR = (
     "Cümləni dəqiq başa düşmədim. Hər şagirdin adını və statusunu ayrıca yazın, məsələn:"
     " “7B-də Nihad yoxdur, Leyla gecikib.”"
 )
+
+
+WHICH_LESSON = (
+    "Hansı dərsdə hansı status olduğunu dəqiq başa düşmədim. Hər dərsi ayrıca yazın, məsələn:"
+    " “Elvin 1-ci dərsdə buradadır, 2-ci dərsdə yoxdur.”"
+)
+
+
+def _lessons_differ(ctx: Context, args: _ProposeAttendance) -> bool:
+    """Whether the entries say something else about a lesson than the sentence does."""
+    said = lessons_said(ctx.utterance)
+    several = len({status for status in said.values() if status}) > 1
+    for period, status in said.items():
+        about = [e for e in args.classes if e.periods is None or period in e.periods]
+        given = {pupil.status for entry in about for pupil in entry.exceptions}
+        if status == "present":  # may be left out, but not turned into something else
+            if given and "present" not in given:
+                return True
+        elif not any(e.periods for e in about) or (several and status and status not in given):
+            return True
+    return False
 
 
 def _is_unclear(conn: sqlite3.Connection, ctx: Context) -> bool:
@@ -601,11 +652,19 @@ def _propose_attendance(
         return _refusal(_ASK_WHO)
     if not args.corrects_card and _is_unclear(conn, ctx):
         return _refusal(UNCLEAR)
-    told, ctx = ctx, replace(ctx)  # the sentence may be completed below
+    if _lessons_differ(ctx, args):
+        if "lessons" in ctx.told:
+            return _refusal(WHICH_LESSON)
+        ctx.told.add("lessons")
+        return error(
+            "the sentence gives lessons their own statuses. Send one entry of classes for each"
+            " lesson, with its periods and the status said for that lesson."
+        )
+    ctx = replace(ctx)  # the sentence may be completed below; what was told is shared
     if unclear := _name_that_pupil(conn, ctx, args):
         return unclear
-    if (missing := _names_as_spoken(conn, ctx, args)) and not ctx.told_names:
-        told.told_names = True
+    if (missing := _names_as_spoken(conn, ctx, args)) and "names" not in ctx.told:
+        ctx.told.add("names")
         return error(f"the sentence does not name {', '.join(missing)}. Send only whom it names.")
     note = _fit_periods(conn, ctx, args)
     last = ctx.cards.get("attendance")
@@ -698,7 +757,22 @@ def _which_assessment(
     )
 
 
+_FROM_FILE = re.compile(r"(?<!\w)(?:kocur|excel|fayl|cedvel)")
+
+
+def _type_the_score(ctx: Context, named: list[Student]) -> str:
+    """ "Samirin balı 95 olsun": one score is typed by the teacher, never by the agent."""
+    last = ctx.cards.get("scores")
+    if last and last.state == "open":
+        who = _full_name(named[0]) if len(named) == 1 else "şagird"
+        return f"Bu balı açıq kartda özünüz yazın: {who} olan sətirdəki bal xanasında."
+    return "Bir balı özünüz bal səhifəsində dəyişin. Mən balları yalnız Excel faylından köçürürəm."
+
+
 def _propose_scores(conn: sqlite3.Connection, ctx: Context, args: _ProposeScores) -> ToolResult:
+    named = names.mentions(ctx.utterance, students(conn, ctx.teacher_id))
+    if named and not _FROM_FILE.search(names.normalize(ctx.utterance)):
+        return _refusal(_type_the_score(ctx, named))
     if ctx.table is None:
         return _refusal("Əvvəlcə balların olduğu Excel faylını əlavə edin.")
     class_name = _own_class(conn, ctx, args.class_name)
@@ -752,6 +826,23 @@ _TOOLS = {
 
 def label(name: str) -> str | None:
     return _TOOLS[name].label if name in _TOOLS else None
+
+
+_PARTS = {
+    "get_timetable": "dərs cədvəli",
+    "get_attendance": "davamiyyət məlumatı",
+    "get_scores": "ballar",
+    "get_help": "bələdçi",
+    "propose_attendance": "davamiyyət kartı",
+    "propose_substitution": "əvəzetmə sorğusu",
+    "propose_scores": "balların köçürülməsi",
+}
+
+
+def not_prepared(tools: list[str]) -> str:
+    """Tells the teacher which part of a request is missing."""
+    parts = dict.fromkeys(_PARTS.get(name, "sorğunun qalan hissəsi") for name in tools)
+    return f"Bir hissə hazırlanmadı: {', '.join(parts)}. Onu ayrıca yazın."
 
 
 def _parse(name: str, arguments: str) -> _Arguments | ToolResult:
@@ -815,7 +906,7 @@ def merge(calls: list[ToolCall]) -> list[ToolCall | ToolResult]:
             else _refusal(_ONE_CARD)
         )
         for i in same[1:]:
-            done[i] = ToolResult("Handled together with the call before it.", stop=True)
+            done[i] = ToolResult("Handled together with the call before it.")
     return done
 
 
@@ -823,10 +914,132 @@ def questions(pending: dict[str, Any]) -> list[Question]:
     return [Question.model_validate(q) for q in pending["questions"]]
 
 
+_FILLERS = set(
+    "beli he secirem olan o odur adli sinif sinfinden sinfinde ise bu gun dersde idi".split()
+)
+
+
+def typed_answer(pending: dict[str, Any], text: str) -> tuple[dict[str, str], Status | None] | None:
+    """The answer to a question when the teacher typed or said it, and a status said with it.
+
+    None when it does not pick exactly one option: then the model reads the sentence.
+    """
+    if len(asked := questions(pending)) != 1:
+        return None
+    takes_status = pending["kind"] in ("attendance", _WHO)
+    picked: list[tuple[str, Status | None]] = []
+    for clause in re.split(r"[.,;!?]+", spoken(text)):
+        said = [w for w in re.findall(r"\w+", clause) if w not in _FILLERS]
+        statuses = {status for w in said if (status := status_of(w))}
+        words = [w for w in said if not status_of(w)]
+        if not said or (said == ["yox"] and not picked):
+            continue  # the end of the sentence, or "Yox, ..."
+        if len(statuses) > 1 or (statuses and not takes_status):
+            return None
+        fits = [o.value for o in asked[0].options if words and _is_label(words, o.label)]
+        if len(fits) != 1:
+            return None
+        picked.append((fits[0], next(iter(statuses), None)))
+    # "Kərimli yoxdur, Vəliyeva buradadır": who is present is not the one asked about.
+    chosen = [p for p in picked if p[1] != "present"] if len(picked) > 1 else picked
+    if len(chosen) != 1:
+        return None
+    return {asked[0].id: chosen[0][0]}, chosen[0][1]
+
+
+def _is_label(words: list[str], label: str) -> bool:
+    parts = re.findall(r"\w+", names.normalize(label))
+    return all(
+        any(w == p or (len(p) > 3 and w.startswith(p) and len(w) - len(p) <= 3) for p in parts)
+        for w in words
+    )
+
+
+def with_status(pending: dict[str, Any], choices: dict[str, str], status: Status) -> dict[str, Any]:
+    """The stored request, with the status that the teacher gave together with the choice."""
+    changed: dict[str, Any] = json.loads(json.dumps(pending))
+    if pending["kind"] == _WHO:
+        for entry in changed["args"]["classes"]:
+            for said in entry["exceptions"]:
+                if names.normalize(said["name"]) in _THAT_PUPIL:
+                    said["status"] = status
+    else:
+        for question_id in choices:
+            if re.fullmatch(r"\d+\.\d+", question_id):
+                i, j = map(int, question_id.split("."))
+                changed["resume"]["classes"][i]["exceptions"][j]["status"] = status
+    return changed
+
+
+# A question that is not answered must not take its request along silently.
+
+
+def owed(pending: dict[str, Any] | None) -> list[str]:
+    """Names of the request behind an unanswered question, and of those before it."""
+    if not pending:
+        return []
+    request = {"attendance": pending.get("resume"), _WHO: pending.get("args")}.get(pending["kind"])
+    said = [e["name"] for c in (request or {}).get("classes", []) for e in c["exceptions"]]
+    said = [name for name in said if names.normalize(name) not in _THAT_PUPIL]
+    return list(dict.fromkeys(said + pending.get("owed", [])))
+
+
+def only_owed(names_left: list[str]) -> dict[str, Any] | None:
+    return {"kind": _OWED, "questions": [], "owed": names_left} if names_left else None
+
+
+def is_about_attendance(pending: dict[str, Any]) -> bool:
+    return pending["kind"] in ("attendance", _WHO, _OWED)
+
+
+def warn_about(
+    conn: sqlite3.Connection, teacher_id: int, card: AttendanceCard, left: list[str]
+) -> AttendanceCard:
+    """The card with a warning for every name of `left` that it does not have."""
+    on_card = {row.student_id for block in card.lessons for row in block.rows}
+    there = [s for s in students(conn, teacher_id) if s.id in on_card]
+    missing = [n for n in left if names.match(n, there).kind not in ("exact", "ambiguous")]
+    if not missing:
+        return card
+    new = [f"Əvvəlki cümlədə {name} adı var idi, bu kartda yoxdur." for name in missing]
+    card = card.model_copy(update={"warnings": [*card.warnings, *new]})
+    with proposals.transaction(conn):
+        conn.execute(
+            "update proposals set card = ? where id = ?",
+            (card.model_dump_json(), card.proposal_id),
+        )
+    return card
+
+
+def replaced(cards: dict[str, LastCard], event: CardEvent) -> str:
+    """One sentence when the new card took the place of an unsaved one about something else."""
+    last = cards.get(event.kind)
+    if last is None or last.state != "open":
+        return ""
+    before, after = _subject(last.card), _subject(event.card)
+    if not before - after:
+        return ""
+    return f"{', '.join(sorted(before - after))} üçün əvvəlki kart yadda saxlanmadı."
+
+
+def _subject(card: proposals.Card) -> set[str]:
+    if isinstance(card, AttendanceCard):
+        return {block.class_name for block in card.lessons}
+    if isinstance(card, ScoresCard):
+        return {f"{card.class_name}, {card.assessment}"}
+    return set()
+
+
 def answer(
     conn: sqlite3.Connection, ctx: Context, pending: dict[str, Any], choices: dict[str, str]
 ) -> ToolResult:
     """Go on with a request after the teacher's choice. No model is asked."""
+    if pending["kind"] == _SCORES_OF:
+        chosen = [s for s in students(conn, ctx.teacher_id) if str(s.id) == choices[_SCORES_OF]]
+        if not chosen:
+            return _refusal("Onda şagirdin adını yazın.")
+        ctx = replace(ctx, utterance=pending["utterance"], last_pupils=chosen)
+        return run(conn, ctx, "get_scores", json.dumps({**pending["args"], "pupil": "o"}))
     if pending["kind"] == _WHO:
         if choices[_WHO] == _NOBODY.value:
             return _refusal("Onda şagirdin adını yazın.")

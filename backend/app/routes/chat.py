@@ -1,5 +1,6 @@
 """The agent: a sentence in, events out. And the log of all runs."""
 
+import logging
 import sqlite3
 from collections.abc import AsyncIterator
 from functools import cache
@@ -17,6 +18,7 @@ from app.portal import NotAllowed
 MAX_TEXT = 2000
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 Conn = Annotated[sqlite3.Connection, Depends(get_conn)]
 Teacher = Annotated[int, Depends(current_teacher)]
 
@@ -72,7 +74,11 @@ async def _events(teacher_id: int, body: Chat) -> AsyncIterator[str]:
     # Its own connection: the request's one may be closed before the last event is sent.
     conn = db.connect()
     try:
-        client = model(conn, teacher_id)
+        try:
+            client = model(conn, teacher_id)
+        except Exception as error:  # the request is still logged and answered
+            log.exception("No model")
+            client = llm.Broken(config.LLM_MODE, type(error).__name__)
         async for event in loop.run(
             conn, client, teacher_id, body.conversation_id, body.text, body.choices, body.file_id
         ):

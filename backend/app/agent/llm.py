@@ -73,6 +73,16 @@ def _usage(raw: Any) -> Usage:
     return Usage(cached, raw.prompt_tokens - cached, raw.completion_tokens)
 
 
+class Broken:
+    """Stands in for a model that could not be set up: every call says why."""
+
+    def __init__(self, label: str, reason: str) -> None:
+        self.label, self._reason = label, reason
+
+    async def complete(self, messages: list[Message], tools: list[dict[str, Any]]) -> Reply:
+        raise LLMUnavailable(self._reason)
+
+
 class DeepSeek:
     """Any OpenAI-compatible host; the settings are DeepSeek's."""
 

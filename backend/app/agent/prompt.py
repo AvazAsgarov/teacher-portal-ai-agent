@@ -10,7 +10,7 @@ from app.agent.conversation import Conversation, LastCard
 from app.agent.llm import Message
 from app.contracts import AttendanceCard, ScoresCard, SubstitutionCard
 
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "2"
 
 WEEKDAYS = (
     "bazar ertəsi",
@@ -50,6 +50,11 @@ portal refuses it. If no class is said for a pupil, leave the class null: the po
 Never correct a name into another one and never add a surname that was not said. If two pupils \
 share the name, the portal asks which one. If the teacher says only "o", "onu" or "onun", pass \
 "o" as the name: the portal knows who was mentioned last.
+- Different statuses in different lessons are separate entries, each with its periods and its own \
+status: "2-ci dərsdə yox idi, 1-cidə var idi" is absent in lesson 2 and present in lesson 1.
+- "Leylanın balı neçədir?" names no class: leave class_name null.
+- You cannot change one score. "Samirin balı 95 olsun" with a scores card open: say in one \
+sentence that the teacher types it in that pupil's row on the card. Call no tool.
 - Never invent a reason, a note, a score, a class or a pupil. What is not said is null.
 - Always call the tool, also for a class of another teacher, a day without lessons or a future \
 day: the portal answers better than you. "Sabah neçə dərsin var?" is about the teacher's lessons.
