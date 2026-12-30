@@ -163,7 +163,7 @@ def create(
                 kind,
                 _json({"data": payload, "utterance": utterance, "run_id": run_id}),
                 _json(_actions[kind].snapshot(conn, teacher_id, payload)),
-                clock.utc().isoformat(),
+                clock.utc().isoformat(),  # real time: only the card's age is read from it
             ),
         )
         proposal_id = cursor.lastrowid
@@ -244,7 +244,7 @@ def _save(
                 request["utterance"],
                 _json(applied.before),
                 _json(applied.after),
-                clock.utc().isoformat(),
+                clock.now().isoformat(),
             ),
         )
         journal_id = cursor.lastrowid
@@ -283,7 +283,7 @@ def undo(conn: sqlite3.Connection, teacher_id: int, journal_id: int) -> dict[str
             undo_fn(conn, teacher_id, json.loads(entry["before"]), json.loads(entry["after"]))
             conn.execute(
                 "update journal set undone_at = ? where id = ?",
-                (clock.utc().isoformat(), journal_id),
+                (clock.now().isoformat(), journal_id),
             )
             _set_status(conn, entry["proposal_id"], "undone")
     return {"journal_id": journal_id, "status": "undone", "message": "Geri qaytarıldı."}

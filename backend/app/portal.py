@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
+from app.bells import PERIODS
+from app.text import ordinal
+
 _FOREIGN_CLASS = "Bu sinif sizin sinifləriniz arasında deyil."
 _NO_ASSESSMENT = "Qiymətləndirmə tapılmadı."
 
@@ -76,6 +79,43 @@ def week_timetable(conn: sqlite3.Connection, teacher_id: int, day: date) -> list
         for offset in range(5)
         for lesson in timetable(conn, teacher_id, monday + timedelta(days=offset))
     ]
+
+
+def bell(period: int) -> tuple[str, str]:
+    """When a lesson of that period starts and ends, as "08:40"."""
+    start, end = PERIODS[period]
+    return f"{start:%H:%M}", f"{end:%H:%M}"
+
+
+def teacher_name(conn: sqlite3.Connection, teacher_id: int) -> str:
+    row = conn.execute("select name from teachers where id = ?", (teacher_id,)).fetchone()
+    name: str = row["name"]
+    return name
+
+
+def class_names(conn: sqlite3.Connection, teacher_id: int) -> list[str]:
+    found = conn.execute(
+        "select name from classes where teacher_id = ? order by name", (teacher_id,)
+    )
+    return [row["name"] for row in found]
+
+
+def assessments(conn: sqlite3.Connection, teacher_id: int, class_name: str) -> list[sqlite3.Row]:
+    """The class's assessments (id, title), oldest first."""
+    class_id = class_for(conn, teacher_id, class_name)["id"]
+    return conn.execute(
+        "select id, title from assessments where class_id = ? order by date, id", (class_id,)
+    ).fetchall()
+
+
+def saved_lessons(conn: sqlite3.Connection, teacher_id: int, day: date) -> set[int]:
+    """The teacher's lessons of that day which have saved attendance."""
+    found = conn.execute(
+        "select distinct a.lesson_id from attendance a join lessons l on l.id = a.lesson_id"
+        " join classes c on c.id = l.class_id where c.teacher_id = ? and a.date = ?",
+        (teacher_id, day.isoformat()),
+    )
+    return {row["lesson_id"] for row in found}
 
 
 def pupils(conn: sqlite3.Connection, teacher_id: int, class_name: str) -> list[sqlite3.Row]:
@@ -184,16 +224,152 @@ def score_sheet(
     return [dict(row) for row in found]
 
 
-def journal(conn: sqlite3.Connection, teacher_id: int) -> list[dict[str, Any]]:
-    """The teacher's own changes, newest first."""
+_STATUS = {"present": "İştirak edib", "absent": "Yoxdur", "late": "Gecikib", "excused": "Üzrlü"}
+_MONTHS = ("yanvar fevral mart aprel may iyun iyul avqust sentyabr oktyabr noyabr dekabr").split()
+
+Change = dict[str, str | None]  # name, before, after
+Titled = tuple[str, list[Change]]
+
+
+def _day_and_month(value: str) -> str:
+    day = date.fromisoformat(value)
+    return f"{day.day} {_MONTHS[day.month - 1]}"
+
+
+def _full_names(conn: sqlite3.Connection) -> dict[int, str]:
+    found = conn.execute("select id, first_name || ' ' || last_name as name from students")
+    return {row["id"]: row["name"] for row in found}
+
+
+def _marked(row: dict[str, Any] | None) -> str | None:
+    """A saved attendance value in words, with its note."""
+    if row is None or row["status"] is None:
+        return None
+    label = _STATUS[row["status"]]
+    return f"{label} (qeyd: {row['note']})" if row["note"] else label
+
+
+def attendance_changes(
+    conn: sqlite3.Connection, before: list[dict[str, Any]], after: list[dict[str, Any]]
+) -> Titled:
+    """Pupils newly saved as present are only counted; everyone else is named.
+
+    One line covers all lessons with the same change. A pupil whose lessons changed in
+    different ways gets one line for each, with the lesson in the name.
+    """
+    lessons = {
+        row["id"]: (row["name"], row["period"])
+        for row in conn.execute(
+            "select l.id, c.name, l.period from lessons l join classes c on c.id = l.class_id"
+        )
+    }
+    old = {(row["lesson_id"], row["student_id"]): row for row in before}
+    changed: dict[int, dict[tuple[str | None, str | None], list[int]]] = {}
+    unchanged_default: set[int] = set()
+    for row in after:
+        was = old.get((row["lesson_id"], row["student_id"]))
+        words = (_marked(was), _marked(row))
+        if words == (None, _STATUS["present"]):
+            unchanged_default.add(row["student_id"])
+            continue
+        periods = changed.setdefault(row["student_id"], {}).setdefault(words, [])
+        periods.append(lessons[row["lesson_id"]][1])
+
+    names = _full_names(conn)
+    changes: list[Change] = []
+    for student_id, variants in sorted(changed.items()):
+        for (was_words, now_words), periods in variants.items():
+            name = names[student_id]
+            if len(variants) > 1:
+                numbers = ", ".join(ordinal(period) for period in sorted(periods))
+                name = f"{name} ({numbers} dərs)"
+            changes.append({"name": name, "before": was_words, "after": now_words})
+    rest = len(unchanged_default - set(changed))
+    if rest:
+        changes.append({"name": f"{rest} şagird", "before": None, "after": _STATUS["present"]})
+    classes = sorted({lessons[row["lesson_id"]][0] for row in after})
+    title = f"Davamiyyət: {', '.join(classes)} · {_day_and_month(after[0]['date'])}"
+    return title, changes
+
+
+def substitution_changes(
+    conn: sqlite3.Connection, before: list[dict[str, Any]], after: list[dict[str, Any]]
+) -> Titled:
+    changes: list[Change] = [
+        {
+            "name": f"{row['class_name']}, {ordinal(row['period'])} dərs",
+            "before": None,
+            "after": "Sorğu göndərildi",
+        }
+        for row in after
+    ]
+    return f"Əvəzetmə sorğusu: {_day_and_month(after[0]['date'])}", changes
+
+
+def _score(row: dict[str, Any] | None) -> str | None:
+    """A saved score as it is written here, "87,5", with its note."""
+    if row is None:
+        return None
+    score, note = row.get("score"), row.get("note")
+    text = None if score is None else f"{score:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    if note:
+        return f"{text or 'bal yoxdur'} (qeyd: {note})"
+    return text
+
+
+def scores_changes(
+    conn: sqlite3.Connection, before: list[dict[str, Any]], after: list[dict[str, Any]]
+) -> Titled:
+    """Rows are {assessment_id, student_id, score, note}."""
+    old = {(row["assessment_id"], row["student_id"]): row for row in before}
+    names = _full_names(conn)
+    changes: list[Change] = [
+        {
+            "name": names[row["student_id"]],
+            "before": _score(old.get((row["assessment_id"], row["student_id"]))),
+            "after": _score(row),
+        }
+        for row in after
+    ]
     found = conn.execute(
-        "select id, proposal_id, run_id, kind, utterance, before, after, created_at, undone_at"
-        " from journal where teacher_id = ? order by created_at desc, id desc",
+        "select c.name, a.title from assessments a join classes c on c.id = a.class_id"
+        " where a.id = ?",
+        (after[0]["assessment_id"],),
+    ).fetchone()
+    return f"Ballar: {found['name']}, {found['title']}", changes
+
+
+_CHANGES = {
+    "attendance": attendance_changes,
+    "substitution": substitution_changes,
+    "scores": scores_changes,
+}
+
+
+def journal(conn: sqlite3.Connection, teacher_id: int) -> list[dict[str, Any]]:
+    """The teacher's own changes, newest first, in words."""
+    found = conn.execute(
+        "select j.id, j.kind, j.utterance, j.before, j.after, j.created_at, j.undone_at,"
+        " p.conversation_id from journal j left join proposals p on p.id = j.proposal_id"
+        " where j.teacher_id = ? order by j.id desc",
         (teacher_id,),
     )
-    entries = [dict(row) for row in found]
-    for entry in entries:
-        for key in ("before", "after"):
-            if entry[key] is not None:
-                entry[key] = json.loads(entry[key])
+    entries = []
+    for row in found:
+        title, changes = _CHANGES[row["kind"]](
+            conn, json.loads(row["before"]), json.loads(row["after"])
+        )
+        entries.append(
+            {
+                "id": row["id"],
+                "kind": row["kind"],
+                "title": title,
+                # A form has no conversation: the change was made by hand.
+                "utterance": row["utterance"] if row["conversation_id"] else None,
+                "changes": changes,
+                "created_at": row["created_at"],
+                "undone_at": row["undone_at"],
+                "can_undo": row["kind"] == "attendance" and row["undone_at"] is None,
+            }
+        )
     return entries
