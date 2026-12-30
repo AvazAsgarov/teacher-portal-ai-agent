@@ -284,6 +284,24 @@ def test_correction_cannot_change_a_pupil_named_only_before(conn: sqlite3.Connec
     assert isinstance(found, Refused) and found.code == "name_not_in_sentence"
 
 
+def test_open_card_correction_stays_in_its_lessons(conn: sqlite3.Connection) -> None:
+    base = propose(conn, T, TUE, [ca("7B", ["Nihad"], periods=[2])]).card
+    card = propose(conn, T, TUE, [late("7B", "Nihad")], "yox, Nihad gecikib", base=base).card
+    assert [b.period for b in card.lessons] == [2] and new_status(card, "Nihad", 2) == "late"
+
+
+def test_saved_data_correction_stays_in_its_lessons(conn: sqlite3.Connection) -> None:
+    save(conn, ca("7B", ["Nihad"], periods=[2]))
+    card = propose(conn, T, TUE, [late("7B", "Nihad")], "yox, Nihad gecikib").card
+    assert [b.period for b in card.lessons] == [2] and new_status(card, "Nihad", 2) == "late"
+
+
+def test_new_absence_covers_the_day_when_one_lesson_is_saved(conn: sqlite3.Connection) -> None:
+    save(conn, ca("7B", ["Nihad"], periods=[2]))
+    card = propose(conn, T, TUE, [ca("7B", ["Leyla"])]).card
+    assert [new_status(card, "Leyla", p) for p in (1, 2)] == ["absent", "absent"]
+
+
 def test_note_survives_a_correction_of_another_pupil(conn: sqlite3.Connection) -> None:
     wanted = ca("7B", ["Nihad"])
     wanted["exceptions"][0]["note"] = "xəstədir"  # type: ignore[index]

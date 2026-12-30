@@ -186,6 +186,30 @@ def _lessons_of(entry: _Entry, taught: list[portal.Lesson]) -> list[portal.Lesso
     return lessons
 
 
+def _corrected_lessons(
+    conn: sqlite3.Connection,
+    teacher_id: int,
+    day: date,
+    entry: _Entry,
+    own: list[portal.Lesson],
+    base_ids: set[int],
+) -> list[portal.Lesson]:
+    """Without periods, a correction stays in the lessons that hold what it corrects."""
+    if entry.periods is not None:
+        return own
+    on_card = [lesson for lesson in own if lesson.id in base_ids]
+    if on_card:
+        return on_card
+    saved = portal.attendance(conn, teacher_id, entry.class_name, day)
+    named = {student_id for student_id, _, _ in entry.exceptions}
+    corrects = any(
+        statuses.get(student_id, "present") != "present"
+        for statuses in saved.values()
+        for student_id in named
+    )
+    return [lesson for lesson in own if lesson.period in saved] if corrects else own
+
+
 def _started(lesson: portal.Lesson) -> bool:
     bell = datetime.combine(lesson.date, _FIRST_BELL) + (lesson.period - 1) * _BELL_STEP
     return clock.display_now() >= bell
@@ -200,8 +224,16 @@ def _draft(
 ) -> _Draft:
     """Statuses start from the open card or the saved data; entries change what they name."""
     taught = portal.timetable(conn, teacher_id, day)
-    planned = [(entry, _lessons_of(entry, taught)) for entry in entries]
     base_blocks = {block.lesson_id: block for block in base.lessons} if base else {}
+    planned = [
+        (
+            entry,
+            _corrected_lessons(
+                conn, teacher_id, day, entry, _lessons_of(entry, taught), set(base_blocks)
+            ),
+        )
+        for entry in entries
+    ]
     wanted = {lesson.id for _, lessons in planned for lesson in lessons} | set(base_blocks)
     lessons = [lesson for lesson in taught if lesson.id in wanted]
 
