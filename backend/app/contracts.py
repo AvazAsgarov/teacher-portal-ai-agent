@@ -27,6 +27,8 @@ class AttendanceRow(BaseModel):
     name: str
     old: Status | None
     new: Status
+    old_note: str | None = None
+    note: str | None = None  # what approval will save
 
 
 class LessonBlock(BaseModel):
@@ -85,11 +87,13 @@ class SubstitutionEdits(_Edit):
 class ScoreRow(BaseModel):
     row_id: str
     file_name: str
+    raw_score: str  # the file's cell as text
     student_id: int | None
     name: str
     score: float | None
     old: float | None
     note: str
+    old_note: str | None
     problem: (
         Literal["misspelled", "unknown", "out_of_range", "duplicate", "formula", "overwrite"] | None
     )
@@ -101,6 +105,7 @@ class ScoresCard(BaseModel):
     class_name: str
     assessment: str
     utterance: str
+    warnings: list[str]
     rows: list[ScoreRow]
     missing: list[str]
 

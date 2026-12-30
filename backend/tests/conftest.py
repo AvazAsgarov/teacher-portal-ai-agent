@@ -1,13 +1,26 @@
 import os
+import platform
 import sqlite3
+import sys
 from collections.abc import Iterator
 from datetime import date
 
 import pytest
 
+
+def _no_wmi(*_keys: object) -> None:
+    raise OSError("WMI is not asked")
+
+
+# pytest-xdist asks for the platform when a worker starts, and on some Windows machines the
+# WMI query behind it never returns. After an OSError Python finds the version another way.
+if sys.platform == "win32":
+    platform._wmi_query = _no_wmi  # type: ignore[attr-defined]
+
 # Tests never call a paid API: an empty value here wins over a real key in .env.
 for _key in ("LLM_API_KEY", "LLM_BACKUP_KEY", "ELEVENLABS_API_KEY"):
     os.environ[_key] = ""
+os.environ["LLM_MODE"] = "offline"
 
 from app import db, seed  # noqa: E402
 

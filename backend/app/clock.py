@@ -1,19 +1,35 @@
-"""The only source of dates and times. The demo always runs on the same day."""
+"""The only source of dates and times.
 
-from datetime import UTC, date, datetime
+Two kinds of time, never to be mixed:
+- `now()` and `today()` are what people see and what is stored for them to see. With a demo
+  date they show that day with the real time of day in Baku.
+- `utc()` is the real moment, for expiry and other durations. A demo moment goes back a day
+  at midnight and jumps when the demo date changes, so it can be neither subtracted nor sorted.
+"""
 
-_DEMO_DATE = date(2027, 2, 2)  # a Tuesday
+from datetime import UTC, date, datetime, timedelta, timezone
 
-
-def today() -> date:
-    return _DEMO_DATE
-
-
-def display_now() -> datetime:
-    """What the interface shows: the demo date with the real time of day."""
-    return datetime.combine(today(), datetime.now().time())
+DEMO_DATE: date | None = date(2027, 2, 2)  # a Tuesday; None means the real date
+_BAKU = timezone(timedelta(hours=4))  # no summer time
 
 
 def utc() -> datetime:
-    """The real time, for expiry."""
+    """The real time."""
     return datetime.now(UTC)
+
+
+def now() -> datetime:
+    """The time to show and to store for people, in UTC."""
+    real = utc()
+    if DEMO_DATE is None:
+        return real
+    return datetime.combine(DEMO_DATE, real.astimezone(_BAKU).time(), _BAKU).astimezone(UTC)
+
+
+def display_now() -> datetime:
+    """`now()` as a Baku wall clock, to compare with bell times."""
+    return now().astimezone(_BAKU).replace(tzinfo=None)
+
+
+def today() -> date:
+    return display_now().date()

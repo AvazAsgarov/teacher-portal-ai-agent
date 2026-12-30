@@ -3,7 +3,7 @@ from collections.abc import Iterator
 from datetime import date
 
 import pytest
-from conftest import CLASS_7A, CLASS_7B, TUE, T, dump
+from conftest import CLASS_7A, CLASS_7B, TUE, T
 from fastapi.testclient import TestClient
 
 from app import deps, portal
@@ -117,46 +117,95 @@ def test_an_unknown_assessment_is_not_found(conn):
         portal.score_summary(conn, T, "7A", None, None)
 
 
-def test_http_timetable_covers_monday_to_friday(client):
-    lessons = client.get("/api/timetable", params={"week": "2027-02-06"}).json()
-    assert len(lessons) == 8
+def test_http_session_names_the_teacher_and_the_classes(client, monkeypatch):
+    monkeypatch.setattr("app.config.LLM_MODE", "offline")
+    monkeypatch.setattr("app.config.ELEVENLABS_API_KEY", "")
+    assert client.get("/api/session").json() == {
+        "teacher": {"name": "Rəna Məlikova"},
+        "today": "2027-02-02",
+        "classes": ["7A", "7B"],
+        "mode": "offline",
+        "speech": False,
+    }
+    monkeypatch.setattr("app.config.LLM_MODE", "live")
+    monkeypatch.setattr("app.config.ELEVENLABS_API_KEY", "x")
+    body = client.get("/api/session").json()
+    assert (body["mode"], body["speech"]) == ("live", True)
+
+
+def test_http_timetable_covers_monday_to_friday(client, conn):
+    body = client.get("/api/timetable", params={"week": "2027-02-06"}).json()
+    assert (body["today"], body["week_start"]) == ("2027-02-02", "2027-02-01")
+    lessons = body["lessons"]
+    assert [x["date"] for x in lessons] == ["2027-02-02"] * 4 + ["2027-02-03"] * 4
     assert lessons[0] == {
-        "id": lessons[0]["id"],
+        "lesson_id": lessons[0]["lesson_id"],
         "class_name": "7B",
         "period": 1,
         "date": "2027-02-02",
+        "starts_at": "08:40",
+        "ends_at": "09:20",
+        "attendance_saved": False,
     }
-    assert [x["date"] for x in lessons] == ["2027-02-02"] * 4 + ["2027-02-03"] * 4
+    assert [x["starts_at"] for x in lessons[:4]] == ["08:40", "09:25", "10:15", "11:00"]
 
 
-def test_http_attendance_has_pupils_and_saved_records_or_null(client, conn):
+def test_http_timetable_marks_saved_attendance(client):
+    body = client.get("/api/timetable", params={"week": "2027-01-26"}).json()
+    assert [x["attendance_saved"] for x in body["lessons"]] == [True] * 8
+
+
+def test_bell_times():
+    assert [portal.bell(period) for period in range(1, 8)] == [
+        ("08:40", "09:20"),
+        ("09:25", "10:05"),
+        ("10:15", "10:55"),
+        ("11:00", "11:40"),
+        ("11:45", "12:25"),
+        ("12:30", "13:10"),
+        ("13:15", "13:55"),
+    ]
+
+
+def test_http_attendance_has_a_row_for_every_pupil(client, conn):
     conn.execute("update attendance set note = 'bus' where student_id = ?", (CLASS_7A[8].id,))
     url = "/api/classes/7A/attendance"
     saved = client.get(url, params={"date": LAST_TUE.isoformat()}).json()
-    assert [p["id"] for p in saved["students"]] == [p.id for p in CLASS_7A]
-    assert [x["period"] for x in saved["lessons"]] == [3, 4]
-    record = saved["lessons"][0]["records"][str(CLASS_7A[8].id)]
-    assert record == {"status": "late", "note": "bus"}
+    assert [(x["period"], x["saved"]) for x in saved["lessons"]] == [(3, True), (4, True)]
+    rows = saved["lessons"][0]["rows"]
+    assert [r["student_id"] for r in rows] == [p.id for p in CLASS_7A]
+    assert rows[8] == {
+        "student_id": CLASS_7A[8].id,
+        "name": "Nigar Cəfərova",
+        "status": "late",
+        "note": "bus",
+    }
 
     today = client.get(url).json()
     assert today["date"] == TUE.isoformat()
-    assert [x["records"] for x in today["lessons"]] == [None, None]
+    assert [x["saved"] for x in today["lessons"]] == [False, False]
+    for lesson in today["lessons"]:
+        assert {(r["status"], r["note"]) for r in lesson["rows"]} == {("present", None)}
+        assert len(lesson["rows"]) == len(CLASS_7A)
 
 
-def test_http_scores_include_notes_and_pupils_without_a_score(client, conn):
+def test_http_scores_list_every_assessment_with_all_pupils(client, conn):
     conn.execute("update scores set note = 'good' where student_id = ?", (CLASS_7B[0].id,))
-    body = client.get("/api/classes/7B/scores").json()
-    assert (body["title"], body["counted"]) == ("KSQ-1", 15)
-    assert body["missing"] == ["Vüsal Ağayev"]
-    assert [row["student_id"] for row in body["rows"]] == [p.id for p in CLASS_7B]
-    assert body["rows"][0] == {
+    body = client.get("/api/classes/7b/scores").json()
+    assert body["class_name"] == "7B"
+    first, second = body["assessments"]
+    assert [first["title"], second["title"]] == ["KSQ-1", "KSQ-2"]
+    assert first["average"] == pytest.approx(1112 / 15)
+    assert [row["student_id"] for row in first["rows"]] == [p.id for p in CLASS_7B]
+    assert first["rows"][0] == {
         "student_id": CLASS_7B[0].id,
         "name": "Nihad Süleymanov",
         "score": 72,
         "note": "good",
     }
-    assert body["rows"][9]["score"] is None
-    assert client.get("/api/classes/7B/scores", params={"title": "KSQ-9"}).status_code == 404
+    assert first["rows"][9]["score"] is None
+    assert second["average"] is None
+    assert {row["score"] for row in second["rows"]} == {None}
 
 
 @pytest.mark.parametrize("page", ["attendance", "scores"])
@@ -164,21 +213,19 @@ def test_http_scores_include_notes_and_pupils_without_a_score(client, conn):
 def test_http_refuses_other_classes(client, page, name):
     response = client.get(f"/api/classes/{name}/{page}")
     assert response.status_code == 403
-    assert response.json() == {"detail": FOREIGN}
+    assert response.json() == {"detail": {"code": "not_allowed", "message": FOREIGN}}
 
 
-def test_http_journal_lists_only_the_teachers_entries_newest_first(client, conn):
-    sql = "insert into journal (teacher_id, kind, after, created_at) values (?, ?, ?, ?)"
-    conn.execute(sql, (T, "scores", '{"n": 1}', "2027-02-02T09:00:00"))
-    conn.execute(sql, (2, "scores", None, "2027-02-02T10:00:00"))
-    conn.execute(sql, (T, "attendance", None, "2027-02-02T11:00:00"))
-    before = dump(conn)
-    entries = client.get("/api/journal").json()
-    assert [(e["kind"], e["before"], e["after"]) for e in entries] == [
-        ("attendance", None, None),
-        ("scores", None, {"n": 1}),
-    ]
-    assert dump(conn) == before
+def test_http_help_article(client):
+    body = client.get("/api/help/record-attendance").json()
+    assert body["id"] == "record-attendance"
+    assert body["title"] == "Davamiyyəti qeyd etmək"
+    assert (body["page"], body["target"]) == ("/attendance/:class", "attendance-save")
+    assert len(body["steps"]) == 4 and body["example"].startswith("Bu gün 7B-də")
+    assert "asks" not in body
+    missing = client.get("/api/help/nothing")
+    assert missing.status_code == 404
+    assert missing.json()["detail"]["code"] == "not_found"
 
 
 def test_http_attendance_uses_the_stored_class_name(client):
@@ -194,4 +241,5 @@ def test_http_attendance_uses_the_stored_class_name(client):
 def test_http_refuses_a_bad_date(client, url, key, value):
     response = client.get(url, params={key: value})
     assert response.status_code == 422
-    assert response.json() == {"detail": "Tarix düzgün deyil. Nümunə: 2027-02-02."}
+    message = "Tarix düzgün deyil. Nümunə: 2027-02-02."
+    assert response.json() == {"detail": {"code": "bad_date", "message": message}}

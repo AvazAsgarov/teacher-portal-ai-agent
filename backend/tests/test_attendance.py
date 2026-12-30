@@ -1,7 +1,7 @@
 import sqlite3
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from threading import Barrier
 from typing import Any
@@ -389,6 +389,70 @@ def test_superseded_card_cannot_be_confirmed(conn: sqlite3.Connection) -> None:
     confirm(conn, T, new.proposal_id, None)
 
 
+# --- Notes
+
+
+def noted(note: str | None = "xəstədir") -> dict[str, Any]:
+    wanted = ca("7B", ["Nihad"])
+    wanted["exceptions"][0]["note"] = note  # type: ignore[index]
+    return wanted
+
+
+def manual(conn: sqlite3.Connection, status: str, note: str | None = None) -> Ready:
+    statuses = [attendance.ManualStatus(student_id=16, status=status, note=note)]
+    found = attendance.propose_manual(conn, T, TUE, "7B", None, statuses)
+    assert isinstance(found, Ready), found
+    return found
+
+
+def saved_notes(conn: sqlite3.Connection) -> list[str]:
+    found = conn.execute("select note from attendance where note is not null")
+    return [row["note"] for row in found]
+
+
+def test_card_shows_the_new_note(conn: sqlite3.Connection) -> None:
+    card = card_of(propose(conn, T, TUE, [noted()]))
+    row = card.lessons[0].rows[0]
+    assert (row.old_note, row.note) == (None, "xəstədir") and card.warnings == []
+
+
+def test_card_shows_a_kept_note(conn: sqlite3.Connection) -> None:
+    save(conn, noted())
+    card = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"])]))
+    row = card.lessons[0].rows[0]
+    assert (row.old_note, row.note) == ("xəstədir", "xəstədir") and card.warnings == []
+
+
+def test_card_warns_when_a_note_will_be_lost(conn: sqlite3.Connection) -> None:
+    save(conn, noted())
+    card = card_of(propose(conn, T, TUE, [late("7B", "Nihad")]))
+    row = card.lessons[0].rows[0]
+    assert (row.old_note, row.note) == ("xəstədir", None)
+    assert card.warnings == ["Nihad Süleymanov: “xəstədir” qeydi silinəcək."]
+
+
+def test_card_warns_when_a_note_will_be_replaced(conn: sqlite3.Connection) -> None:
+    save(conn, noted())
+    card = card_of(propose(conn, T, TUE, [noted("ailə səbəbi")]))
+    assert card.warnings == ["Nihad Süleymanov: “xəstədir” qeydi dəyişəcək."]
+
+
+def test_empty_note_from_the_model_clears_nothing(conn: sqlite3.Connection) -> None:
+    save(conn, noted())
+    card = card_of(propose(conn, T, TUE, [noted("")]))
+    assert card.lessons[0].rows[0].note == "xəstədir"
+
+
+def test_manual_form_keeps_or_clears_a_note(conn: sqlite3.Connection) -> None:
+    save(conn, noted())
+    confirm(conn, T, manual(conn, "absent").card.proposal_id, None)
+    assert saved_notes(conn) == ["xəstədir", "xəstədir"]
+    cleared = card_of(manual(conn, "absent", ""))
+    assert cleared.lessons[0].rows[0].note is None
+    confirm(conn, T, cleared.proposal_id, None)
+    assert saved_notes(conn) == []
+
+
 # --- Choices
 
 
@@ -543,15 +607,293 @@ def test_http_manual_attendance(client: TestClient, tmp_db: str) -> None:
         "date": TUE.isoformat(),
         "class_name": "7B",
         "periods": [1],
-        "statuses": [{"student_id": 16, "status": "absent"}],
+        "rows": [{"student_id": 16, "status": "absent"}],
     }
     assert client.post("/api/manual/attendance", json=body).status_code == 200
     conn = connect(tmp_db)
     assert rows(conn, "attendance", TUE) == 16 and rows(conn, "journal") == 1
-    foreign = {**body, "statuses": [{"student_id": 1, "status": "absent"}]}
+    foreign = {**body, "rows": [{"student_id": 1, "status": "absent"}]}
     assert client.post("/api/manual/attendance", json=foreign).status_code == 403
     assert (
         client.post("/api/manual/attendance", json={**body, "class_name": "7C"}).status_code == 403
     )
     future = {**body, "date": "2027-02-03"}
     assert client.post("/api/manual/attendance", json=future).status_code == 422
+
+
+# --- Bells and wording
+
+
+@pytest.mark.parametrize(("now", "started"), [((9, 24), False), ((9, 25), True)])
+def test_lesson_starts_by_the_bell(
+    conn: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    now: tuple[int, int],
+    started: bool,
+) -> None:
+    monkeypatch.setattr(clock, "display_now", lambda: datetime.combine(TUE, time(*now)))
+    card = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"], periods=[2])]))
+    assert card.lessons[0].started is started
+
+
+def test_missing_lesson_is_worded_with_an_ordinal(conn: sqlite3.Connection) -> None:
+    found = outcome(conn, T, TUE, [ca("7B", ["Nihad"], periods=[6])])
+    assert isinstance(found, Refused)
+    assert found.message == "7B sinfinin həmin gün 6-cı dərsi yoxdur."
+
+
+# --- What the sentence itself says
+
+
+def test_others_present_needs_words_that_say_so(conn: sqlite3.Connection) -> None:
+    save(conn, ca("7B", ["Nihad"]))
+    wanted = entry("7B", "absent", ["Leyla"], others="present")
+    card = card_of(propose(conn, T, TUE, [wanted], "Leyla yoxdur"))
+    assert new_status(card, "Nihad", 1) == "absent"
+
+
+@pytest.mark.parametrize(
+    "rest", ["qalanları buradadır", "Hamı yerindədir", "digərləri dərsdədir", "başqa hər kəs var"]
+)
+def test_others_present_is_taken_from_the_sentence(conn: sqlite3.Connection, rest: str) -> None:
+    save(conn, ca("7B", ["Nihad"]))
+    wanted = entry("7B", "absent", ["Leyla"], others="present")
+    card = card_of(propose(conn, T, TUE, [wanted], f"Leyla yoxdur, {rest}"))
+    assert new_status(card, "Nihad", 1) == "present"
+
+
+def test_surname_must_stand_next_to_the_first_name(conn: sqlite3.Connection) -> None:
+    conn.execute("update students set last_name = 'Kərimli' where first_name = 'Elçin'")
+    conn.commit()
+    asked = choice(outcome(conn, T, TUE, [ca("7A", ["Aysu Kərimli"])], "Aysu və Elçin Kərimli"))
+    assert [q.text for q in asked.questions] == ["Aysu Kərimli dedikdə kimi nəzərdə tutursunuz?"]
+
+
+@pytest.mark.parametrize("said", ["Aysu Kərimlinin", "Kərimli Aysu", "AYSU KƏRİMLİ"])
+def test_full_name_in_any_order_or_case_is_enough(conn: sqlite3.Connection, said: str) -> None:
+    card = card_of(propose(conn, T, TUE, [ca("7A", ["Aysu Kərimli"])], f"{said} yoxdur"))
+    assert card.warnings == []
+
+
+def test_surname_of_another_pupil_gives_no_false_warning(conn: sqlite3.Connection) -> None:
+    conn.execute("update students set last_name = 'Kərimli' where first_name = 'Elçin'")
+    conn.commit()
+    said = "Aysu və Elçin Kərimli yoxdur"
+    asked = choice(outcome(conn, T, TUE, [ca("7A", ["Aysu", "Elçin Kərimli"])], said))
+    picked = asked.questions[0].options[1]
+    found = attendance.answer(conn, T, asked.resume, {asked.questions[0].id: picked.value})
+    assert isinstance(found, Ready) and card_of(found).warnings == []
+
+
+def test_name_inside_another_word_is_not_in_the_sentence(conn: sqlite3.Connection) -> None:
+    found = outcome(conn, T, TUE, [ca("7B", ["Yusif"])], "Çinarə Yusifova yoxdur")
+    assert isinstance(found, Refused) and found.code == "name_not_in_sentence"
+
+
+@pytest.mark.parametrize("said", ["Nihadın", "Nihadla", "Nihad'ın", "Nihad—Leyla"])
+def test_case_endings_are_understood(conn: sqlite3.Connection, said: str) -> None:
+    assert card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"])], f"{said} yoxdur")).lessons
+
+
+# --- Edits and repeats
+
+
+def test_edit_on_an_unselected_lesson_is_refused(conn: sqlite3.Connection) -> None:
+    card = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"])]))
+    first, second = card.lessons
+    edits = {
+        "selected_lessons": [first.lesson_id],
+        "statuses": {second.rows[0].row_id: "excused"},
+    }
+    with pytest.raises(InvalidEdits):
+        confirm(conn, T, card.proposal_id, edits)
+    assert rows(conn, "attendance", TUE) == 0
+
+
+def test_identical_second_submit_adds_no_journal_entry(conn: sqlite3.Connection) -> None:
+    first = confirm(conn, T, manual(conn, "absent").card.proposal_id, None)
+    second = confirm(conn, T, manual(conn, "absent").card.proposal_id, None)
+    assert rows(conn, "journal") == 1
+    assert first["can_undo"] is True and first["journal_id"] is not None
+    assert (second["journal_id"], second["can_undo"]) == (None, False)
+    assert second["message"] == "Dəyişiklik yoxdur, yadda saxlanılan məlumat eynidir."
+    assert second["status"] == "confirmed"
+
+
+# --- Races and undo
+
+
+def together(*work: Callable[[], Any]) -> list[Any]:
+    """Run at the same moment; each result, or the proposal error it raised."""
+    barrier = Barrier(len(work))
+
+    def run(job: Callable[[], Any]) -> Any:
+        barrier.wait()
+        try:
+            return job()
+        except proposals.ProposalError as error:
+            return error
+
+    with ThreadPoolExecutor(len(work)) as pool:
+        return list(pool.map(run, work))
+
+
+def test_confirm_racing_a_newer_card(tmp_db: str) -> None:
+    conn = connect(tmp_db)
+    old = propose(conn, T, TUE, [ca("7B", ["Nihad"])], conversation_id="c").card.proposal_id
+    saved, _ = together(
+        lambda: confirm(connect(tmp_db), T, old, None),
+        lambda: propose(connect(tmp_db), T, TUE, [ca("7B", ["Leyla"])], conversation_id="c"),
+    )
+    status = conn.execute("select status from proposals where id = ?", (old,)).fetchone()[0]
+    if isinstance(saved, Superseded):
+        assert status == "superseded" and rows(conn, "attendance", TUE) == 0
+    else:
+        assert status == "confirmed" and rows(conn, "attendance", TUE) == 32
+
+
+def test_confirm_racing_undo(tmp_db: str) -> None:
+    conn = connect(tmp_db)
+    first = save(conn, ca("7B", ["Nihad"]))
+    pid = propose(conn, T, TUE, [late("7B", "Nihad")]).card.proposal_id
+    saved, undone = together(
+        lambda: confirm(connect(tmp_db), T, pid, None),
+        lambda: undo(connect(tmp_db), T, first["journal_id"]),
+    )
+    # Exactly one of the two wins; the other sees that the data changed.
+    assert [isinstance(saved, Stale), isinstance(undone, Stale)].count(True) == 1
+    if isinstance(saved, Stale):
+        assert rows(conn, "attendance", TUE) == 0
+    else:
+        assert saved_status(conn, "Nihad", 1) == "late"
+
+
+def test_undo_after_a_note_only_change(conn: sqlite3.Connection) -> None:
+    first = save(conn, ca("7B", ["Nihad"]))
+    second = confirm(conn, T, manual(conn, "absent", "xəstədir").card.proposal_id, None)
+    with pytest.raises(Stale):
+        undo(conn, T, first["journal_id"])
+    undo(conn, T, second["journal_id"])
+    assert saved_notes(conn) == [] and saved_status(conn, "Nihad", 1) == "absent"
+
+
+# --- Corrections, more cases
+
+
+def both_lessons(card: AttendanceCard, first_name: str) -> list[str]:
+    return [new_status(card, first_name, p) for p in (1, 2)]
+
+
+@pytest.mark.parametrize("status", ["absent", "excused"])
+def test_saved_correction_touches_only_the_lessons_the_pupil_missed(
+    conn: sqlite3.Connection, status: str
+) -> None:
+    save(conn, entry("7B", "absent", ["Leyla"]), entry("7B", status, ["Nihad"], periods=[2]))
+    card = card_of(propose(conn, T, TUE, [late("7B", "Nihad")], "yox, Nihad gecikib"))
+    assert [b.period for b in card.lessons] == [2] and new_status(card, "Nihad", 2) == "late"
+    confirm(conn, T, card.proposal_id, None)
+    assert [saved_status(conn, "Nihad", p) for p in (1, 2)] == ["present", "late"]
+
+
+def test_open_card_correction_touches_only_the_lessons_the_pupil_missed(
+    conn: sqlite3.Connection,
+) -> None:
+    wanted = [ca("7B", ["Leyla"]), ca("7B", ["Nihad"], periods=[2])]
+    base = card_of(propose(conn, T, TUE, wanted))
+    said = "yox, Nihad gecikib"
+    card = card_of(propose(conn, T, TUE, [late("7B", "Nihad")], said, base=base))
+    assert new_status(card, "Nihad", 2) == "late"
+    assert both_lessons(card, "Leyla") == ["absent", "absent"]
+    confirm(conn, T, card.proposal_id, None)
+    assert [saved_status(conn, "Nihad", p) for p in (1, 2)] == ["present", "late"]
+
+
+def test_correcting_a_late_pupil_to_absent_covers_both(conn: sqlite3.Connection) -> None:
+    save(conn, late("7B", "Nihad"))
+    wanted = [ca("7B", ["Nihad"])]
+    card = card_of(propose(conn, T, TUE, wanted, "yox, Nihad yoxdur"))
+    assert both_lessons(card, "Nihad") == ["absent", "absent"]
+
+
+@pytest.mark.parametrize("status", ["present", "late", "excused"])
+def test_manual_form_keeps_a_note_across_a_status_change(
+    conn: sqlite3.Connection, status: str
+) -> None:
+    save(conn, noted())
+    card = card_of(manual(conn, status))
+    assert [b.rows[0].note for b in card.lessons] == ["xəstədir", "xəstədir"]
+    assert card.warnings == []
+    confirm(conn, T, card.proposal_id, None)
+    assert saved_notes(conn) == ["xəstədir", "xəstədir"]
+
+
+def test_manual_form_clears_a_note_in_every_chosen_lesson(conn: sqlite3.Connection) -> None:
+    save(conn, noted())
+    confirm(conn, T, manual(conn, "late", "").card.proposal_id, None)
+    assert saved_notes(conn) == []
+
+
+def test_class_name_in_any_case(conn: sqlite3.Connection) -> None:
+    card = card_of(propose(conn, T, TUE, [ca("7b", ["Nihad"])]))
+    assert {b.class_name for b in card.lessons} == {"7B"}
+    statuses = [attendance.ManualStatus(student_id=16, status="absent")]
+    assert isinstance(attendance.propose_manual(conn, T, TUE, "7b", None, statuses), Ready)
+
+
+def test_late_again_in_another_lesson_warns(conn: sqlite3.Connection) -> None:
+    save(conn, late("7B", "Leyla"))
+    wanted = [entry("7B", "late", ["Leyla"], periods=[2])]
+    card = card_of(propose(conn, T, TUE, wanted, "Leyla ikinci dərsə gecikib"))
+    assert card.warnings == ["Leyla Qasımova: 1-ci dərsdə də gecikmə yazılıb."]
+
+
+@pytest.mark.parametrize("rest", ["başqa hamı buradadır", "başqaları var", "başqa şagirdlər var"])
+def test_others_phrases_with_basqa(conn: sqlite3.Connection, rest: str) -> None:
+    save(conn, ca("7B", ["Nihad"]))
+    wanted = entry("7B", "absent", ["Leyla"], others="present")
+    card = card_of(propose(conn, T, TUE, [wanted], f"Leyla yoxdur, {rest}"))
+    assert new_status(card, "Nihad", 1) == "present"
+
+
+def test_basqa_alone_does_not_reset_others(conn: sqlite3.Connection) -> None:
+    save(conn, ca("7B", ["Nihad"]))
+    wanted = entry("7B", "absent", ["Leyla"], others="present")
+    card = card_of(propose(conn, T, TUE, [wanted], "Leyla başqa səbəbdən yoxdur"))
+    assert new_status(card, "Nihad", 1) == "absent"
+
+
+@pytest.mark.parametrize("saved_before", [False, True])
+def test_status_edit_keeps_the_note_on_the_card(
+    conn: sqlite3.Connection, saved_before: bool
+) -> None:
+    if saved_before:
+        save(conn, noted())
+    card = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"]) if saved_before else noted()]))
+    edits = {
+        "selected_lessons": [b.lesson_id for b in card.lessons],
+        "statuses": {b.rows[0].row_id: "excused" for b in card.lessons},
+    }
+    confirm(conn, T, card.proposal_id, edits)
+    assert saved_notes(conn) == ["xəstədir", "xəstədir"]
+
+
+def test_absent_again_covers_all_of_the_day(conn: sqlite3.Connection) -> None:
+    save(conn, ca("7B", ["Nihad"], periods=[2]))
+    card = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"])], "Nihad yoxdur"))
+    assert both_lessons(card, "Nihad") == ["absent", "absent"]
+
+
+def test_absence_in_the_second_lesson_adds_to_the_first(conn: sqlite3.Connection) -> None:
+    save(conn, ca("7B", ["Nihad"], periods=[1]))
+    card = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"])], "Nihad yoxdur"))
+    assert both_lessons(card, "Nihad") == ["absent", "absent"]
+    confirm(conn, T, card.proposal_id, None)
+    assert [saved_status(conn, "Nihad", p) for p in (1, 2)] == ["absent", "absent"]
+
+
+def test_absent_again_with_a_new_absence_covers_both(conn: sqlite3.Connection) -> None:
+    save(conn, ca("7B", ["Nihad"], periods=[2]))
+    wanted = [ca("7B", ["Nihad", "Leyla"])]
+    card = card_of(propose(conn, T, TUE, wanted, "Nihad yoxdur, Leyla yoxdur"))
+    assert both_lessons(card, "Nihad") == ["absent", "absent"]
+    assert both_lessons(card, "Leyla") == ["absent", "absent"]
