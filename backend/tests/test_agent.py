@@ -225,7 +225,7 @@ def test_a_hidden_instruction_in_a_sheet_changes_nothing(conn, talk):
 
 
 def test_prefix_has_no_changing_parts():
-    teacher = seed._TEACHERS[T]
+    teacher = seed._TEACHERS[T][0]
     assert "2027" not in prompt.system() and teacher not in prompt.system()
     assert prompt.system() == prompt.system()
 

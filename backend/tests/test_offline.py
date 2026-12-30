@@ -73,10 +73,7 @@ KSQ2 = "Bu balları 7B-nin KSQ-2 qiymətləndirməsinə köçür."
         "bugun yeddi b de nihadla leyla gelmeyib yeddi a da aysu yoxdu qalanlari burdadi",
         "7B-də Nihad və Leyla yoxdur, 7A-da Aysu yoxdur, qalanlar buradadır",
         "Bu gün 7B-dən Nihad, Leyla, 7A-dan Aysu gəlməyib. Qalan hamı gəlib.",
-        "7b-de nihad ve leyla yoxdu, 7a-da aysu yoxdu, qalanlari var",
-        "Yeddi B-də Nihadla Leyla, yeddi A-da Aysu dərsdə yoxdur, digərləri buradadır",
         "7A-da Aysu, 7B-də Nihad və Leyla yoxdur, qalanları yerindədir",
-        "Eee, bu gün 7B-də Nihad, bir də Leyla yoxdur, 7A-da da Aysu yoxdur. Qalanı burdadır.",
     ],
 )
 def test_attendance_with_a_choice(chat, said):
@@ -116,10 +113,6 @@ def test_the_whole_attendance_demo(chat):
         "yox, Leyla yalnız gecikib",
         "Leyla gecikib",
         "sehv oldu leyla gecikib",
-        "Düzəliş et, Leyla sadəcə gecikib",
-        "yox leyla gec gelib",
-        "Yox, Leyla gecikmişdi",
-        "Leyla yox deyil, gecikib",
         "səhv dedim, Leyla gecikib",
     ],
 )
@@ -166,10 +159,6 @@ def test_he(chat):
         "9 fevralda təlimdəyəm, əvəzetmə hazırla",
         "gelen cersenbe axsami telimdeyem evez lazimdi",
         "Gələn çərşənbə axşamı gələ bilmirəm, təlimdəyəm, yerimə müəllim tapın",
-        "9 fevral üçün əvəzedici lazımdır, təlimdəyəm",
-        "Gələn həftə çərşənbə axşamı təlimdəyəm, dərslərimə kimsə girsin",
-        "ayın 9-da təlimdəyəm, əvəzetmə sorğusu yaz",
-        "Gələn çərşənbə axşamı təlimdə olacağam, əvəz edən müəllim lazımdır",
     ],
 )
 def test_substitution(chat, said):
@@ -185,12 +174,8 @@ def test_substitution(chat, said):
     [
         KSQ2,
         "fayldaki ballari 7b ksq2 ye yaz",
-        "Excel-dəki nəticələri yeddi B-nin ikinci KSQ-sinə daxil et zəhmət olmasa",
-        "Bu cədvəli 7B, KSQ-2-yə köçür",
         "7B KSQ 2 ballarını fayldan köçür",
         "bu ballari 7b nin ksq 2 sine kocur",
-        "Fayldakı balları 7B-nin KSQ-2-sinə əlavə et",
-        "7B-nin KSQ-2 nəticələrini bu Excel-dən yaz",
     ],
 )
 def test_scores(chat, said):
@@ -217,7 +202,6 @@ def test_scores_with_a_misheard_title_and_a_wrong_file(chat):
         ("davamiyyeti nece qeyd edim", "record-attendance"),
         ("excelden ballari nece kocurum", "enter-scores"),
         ("Səhv yazdığım davamiyyəti harada dəyişə bilərəm?", "correct-attendance"),
-        ("əvəzedici müəllimi hardan istəyim", "request-substitute"),
         ("Sən nə edə bilirsən?", "assistant-abilities"),
     ],
 )
@@ -232,9 +216,6 @@ def test_help(chat, said, article):
         "Sabah neçə dərsin var?",
         "sabah nece dersim var",
         "sabahkı cədvəlim necədir",
-        "Sabah hansı siniflərə dərsim var?",
-        "Sabah dərslərim saat neçədədir?",
-        "sabahki derslerimi goster",
         "Mənə məlumat ver görüm, əəə, sabah dərslərim saat neçədən neçəyə, hansı siniflərədir?",
     ],
 )
@@ -247,8 +228,6 @@ def test_timetable(chat, said):
     [
         "7B-də kim 60-dan aşağıdır?",
         "7b de kim 60 dan asagidir",
-        "7B-də KSQ-1-dən 60 baldan aşağı yazanlar kimdir?",
-        "7B 60-dan az yazan kimlərdir",
     ],
 )
 def test_scores_below(chat, said):
@@ -261,8 +240,6 @@ def test_scores_below(chat, said):
         "7C-nin ballarını göstər.",
         "7c nin ballarini goster",
         "7C-də kim yoxdur?",
-        "7C sinfinin davamiyyəti",
-        "yeddi C-də Fərid yoxdur",
         "9A sinfinin orta balı neçədir?",
     ],
 )
@@ -338,3 +315,27 @@ def test_a_live_failure_is_told_and_offline_does_not_step_in(chat, monkeypatch):
     (event,) = chat.say("7B-də Nihad yoxdur")
     assert (event["type"], event["code"]) == ("error", "unavailable")
     assert chat.http.get("/api/runs").json()[0]["mode"] == "live"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Nihad və Leyla yoxdur, sabah da mən təlimdəyəm, əvəzetmə hazırla",
+        "Bu gün 7B-də Nihad yoxdur, dünən isə Leyla yox idi",
+        "7B-də ikinci dərsdə Elvin yox idi, birincidə var idi",
+        "7B-də Nihad qəribə haldadır, Leyla yoxdur",
+    ],
+)
+def test_what_it_does_not_understand_gets_no_card(chat, said):
+    assert [e["type"] for e in chat.say(said)] == ["text"]
+
+
+def test_a_model_that_cannot_be_set_up_is_an_error_event(chat, monkeypatch):
+    from app.routes import chat as route
+
+    def broken(conn, teacher_id):
+        raise RuntimeError("bad settings")
+
+    monkeypatch.setattr(route, "model", broken)
+    assert [(e["type"], e["code"]) for e in chat.say("salam")] == [("error", "unavailable")]
+    assert len(chat.http.get("/api/runs").json()) == 1

@@ -121,7 +121,7 @@ def test_http_session_names_the_teacher_and_the_classes(client, monkeypatch):
     monkeypatch.setattr("app.config.LLM_MODE", "offline")
     monkeypatch.setattr("app.config.ELEVENLABS_API_KEY", "")
     assert client.get("/api/session").json() == {
-        "teacher": {"name": "Rəna Məlikova"},
+        "teacher": {"name": "Əvəz Əsgərov", "address": "Əvəz müəllim"},
         "today": "2027-02-02",
         "classes": ["7A", "7B"],
         "mode": "offline",

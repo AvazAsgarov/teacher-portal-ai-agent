@@ -6,7 +6,10 @@ from datetime import timedelta
 from app import clock, config, db
 
 DEMO_TEACHER_ID = 1
-_TEACHERS = {DEMO_TEACHER_ID: "Rəna Məlikova", 2: "Tofiq Hacızadə"}
+_TEACHERS = {  # name, and how the portal addresses the teacher
+    DEMO_TEACHER_ID: ("Əvəz Əsgərov", "Əvəz müəllim"),
+    2: ("Tofiq Hacızadə", "Tofiq müəllim"),
+}
 _CLASSES = {"7A": DEMO_TEACHER_ID, "7B": DEMO_TEACHER_ID, "7C": 2}
 
 _PUPILS = {
@@ -73,8 +76,8 @@ def _insert(conn: sqlite3.Connection, table: str, **values: object) -> int:
 
 
 def _fill(conn: sqlite3.Connection) -> None:
-    for teacher_id, name in _TEACHERS.items():
-        _insert(conn, "teachers", id=teacher_id, name=name)
+    for teacher_id, (name, address) in _TEACHERS.items():
+        _insert(conn, "teachers", id=teacher_id, name=name, address=address)
 
     lesson_ids: dict[str, list[tuple[int, int, int]]] = {}  # (lesson id, weekday, period)
     pupil_ids: dict[str, list[int]] = {}
