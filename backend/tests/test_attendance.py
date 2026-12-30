@@ -277,6 +277,13 @@ def test_open_card_correction_keeps_other_class(conn: sqlite3.Connection) -> Non
     assert [new_status(card, "Leyla", p) for p in (1, 2)] == ["late", "present"]
 
 
+def test_correction_cannot_change_a_pupil_named_only_before(conn: sqlite3.Connection) -> None:
+    base = propose(conn, T, TUE, [ca("7B", ["Nihad", "Leyla"])]).card
+    wanted = [late("7B", "Leyla", "Nihad")]
+    found = outcome(conn, T, TUE, wanted, "yox, Leyla yalnız gecikib", base=base)
+    assert isinstance(found, Refused) and found.code == "name_not_in_sentence"
+
+
 def test_note_survives_a_correction_of_another_pupil(conn: sqlite3.Connection) -> None:
     wanted = ca("7B", ["Nihad"])
     wanted["exceptions"][0]["note"] = "xəstədir"  # type: ignore[index]

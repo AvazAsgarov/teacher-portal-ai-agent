@@ -432,7 +432,7 @@ def _propose(
         return NeedsChoice([question], resume)
 
     text = f"{base.utterance}\n{utterance}" if base else utterance
-    entries, questions, dropped = _resolve(conn, teacher_id, taught, classes, text, answers)
+    entries, questions, dropped = _resolve(conn, teacher_id, taught, classes, utterance, answers)
     if questions:
         return NeedsChoice(questions, resume)
     if not entries:
