@@ -3,7 +3,7 @@
 import datetime as dt
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Status = Literal["present", "absent", "late", "excused"]
 Kind = Literal["attendance", "substitution", "scores"]
@@ -48,7 +48,13 @@ class AttendanceCard(BaseModel):
     lessons: list[LessonBlock]
 
 
-class AttendanceEdits(BaseModel):
+class _Edit(BaseModel):
+    """What the browser sends back: nothing beyond the listed fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class AttendanceEdits(_Edit):
     selected_lessons: list[int]
     statuses: dict[str, Status]  # by row_id
 
@@ -71,7 +77,7 @@ class SubstitutionCard(BaseModel):
     rows: list[SubstitutionRow]
 
 
-class SubstitutionEdits(BaseModel):
+class SubstitutionEdits(_Edit):
     selected: list[str]  # row_ids
     reason: str
 
@@ -99,28 +105,33 @@ class ScoresCard(BaseModel):
     missing: list[str]
 
 
-class RowDecision(BaseModel):
+class RowDecision(_Edit):
     row_id: str
     action: Literal["accept", "skip"]
     student_id: int | None
-    score: float | None
+    score: float | None = Field(ge=0, le=100, allow_inf_nan=False)
 
 
-class ScoresEdits(BaseModel):
+class ScoresEdits(_Edit):
     decisions: list[RowDecision]
 
 
-class StepEvent(BaseModel):
+class _Event(BaseModel):
+    # "type" has a default, yet must be required in OpenAPI, or TypeScript cannot narrow the union.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+class StepEvent(_Event):
     type: Literal["step"] = "step"
     label: str
 
 
-class TextEvent(BaseModel):
+class TextEvent(_Event):
     type: Literal["text"] = "text"
     text: str
 
 
-class AnswerEvent(BaseModel):
+class AnswerEvent(_Event):
     type: Literal["answer"] = "answer"
     text: str
     columns: list[str]
@@ -128,7 +139,7 @@ class AnswerEvent(BaseModel):
     source: str
 
 
-class ChoiceEvent(BaseModel):
+class ChoiceEvent(_Event):
     type: Literal["choice"] = "choice"
     questions: list[Question]
 
@@ -140,7 +151,7 @@ _CARDS: dict[str, type[BaseModel]] = {
 }
 
 
-class CardEvent(BaseModel):
+class CardEvent(_Event):
     type: Literal["card"] = "card"
     kind: Kind
     card: AttendanceCard | SubstitutionCard | ScoresCard
@@ -152,18 +163,18 @@ class CardEvent(BaseModel):
         return self
 
 
-class GuideEvent(BaseModel):
+class GuideEvent(_Event):
     type: Literal["guide"] = "guide"
     article: str  # id of a help article
 
 
-class ErrorEvent(BaseModel):
+class ErrorEvent(_Event):
     type: Literal["error"] = "error"
     code: str
     message: str
 
 
-class DoneEvent(BaseModel):
+class DoneEvent(_Event):
     type: Literal["done"] = "done"
     run_id: int
 
