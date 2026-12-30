@@ -50,6 +50,16 @@ def test_a_body_that_is_not_json_has_the_same_shape(client):
     assert error_of(response) == (422, "invalid_request")
 
 
+def test_a_body_that_cannot_be_decoded_is_answered_in_azerbaijani(client):
+    response = client.post(
+        "/api/manual/substitutions",
+        content=b"\xff\xfe\xff",
+        headers={"content-type": "application/json"},
+    )
+    assert error_of(response) == (400, "bad_request")
+    assert response.json()["detail"]["message"] == "Sorğu düzgün deyil."
+
+
 def test_a_bad_date_in_a_body_says_so(client):
     body = {"date": "sabah", "periods": [1], "reason": "təlim"}
     response = client.post("/api/manual/substitutions", json=body)
@@ -104,9 +114,14 @@ def test_missing_files_and_api_routes_are_not_the_page(client, dist, url):
     assert error_of(client.get(url)) == (404, "not_found")
 
 
-@pytest.mark.parametrize("url", ["/..%2Fprivate.txt", "/%2e%2e/private.txt", "//host/share/x"])
+# A bare "//host/..." would be read by the client as another host, so that one is written in full.
+@pytest.mark.parametrize(
+    "url", ["/..%2Fprivate.txt", "/%2e%2e/private.txt", "http://testserver//host/share/x"]
+)
 def test_nothing_outside_the_build_is_served(client, dist, url):
-    assert "outside" not in client.get(url).text
+    response = client.get(url)
+    assert response.request.url.host == "testserver"
+    assert "outside" not in response.text
 
 
 def test_only_reading_requests_get_the_page(client, dist):
