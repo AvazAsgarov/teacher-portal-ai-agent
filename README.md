@@ -9,7 +9,9 @@
 
 A working prototype, built as a proposal for the teacher platform of the Rəqəmsal Biliklər Liseyi (Digital Skills Lyceum) in Baku.
 
-<!-- FILM -->
+[<img src="docs/images/film.webp" width="100%" alt="A teacher speaks one sentence, the agent fills in the attendance of four lessons, and the teacher approves it.">](https://github.com/AvazAsgarov/teacher-portal-ai-agent/releases/download/v1.0.0/teacher-portal-ai-agent.mp4)
+
+<p align="center"><a href="https://github.com/AvazAsgarov/teacher-portal-ai-agent/releases/download/v1.0.0/teacher-portal-ai-agent.mp4"><b>Watch the film</b></a> (1:55, in Azerbaijani, with sound)</p>
 
 ## What it does
 
