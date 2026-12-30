@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -42,15 +43,19 @@ class ScoreSummary:
     rows: list[ScoreLine]
 
 
+def _named(rows: Iterable[sqlite3.Row], column: str, wanted: str) -> sqlite3.Row | None:
+    """The row with that name, ignoring letter case and outer spaces."""
+    key = wanted.strip().casefold()
+    return next((row for row in rows if row[column].casefold() == key), None)
+
+
 def class_for(conn: sqlite3.Connection, teacher_id: int, class_name: str) -> sqlite3.Row:
     """The teacher's class. A foreign and an unknown class are refused alike."""
-    row = conn.execute(
-        "select * from classes where name = ? and teacher_id = ?", (class_name, teacher_id)
-    ).fetchone()
+    own = conn.execute("select * from classes where teacher_id = ?", (teacher_id,))
+    row = _named(own, "name", class_name)
     if row is None:
         raise NotAllowed(_FOREIGN_CLASS)
-    found: sqlite3.Row = row
-    return found
+    return row
 
 
 def timetable(conn: sqlite3.Connection, teacher_id: int, day: date) -> list[Lesson]:
@@ -126,10 +131,10 @@ def _assessment(conn: sqlite3.Connection, class_id: int, title: str | None) -> s
             (class_id,),
         ).fetchone()
     else:
-        row = conn.execute(
-            "select id, title from assessments where class_id = ? and title = ?",
-            (class_id, title),
-        ).fetchone()
+        all_of_class = conn.execute(
+            "select id, title from assessments where class_id = ?", (class_id,)
+        )
+        row = _named(all_of_class, "title", title)
     if row is None:
         raise NotFound(_NO_ASSESSMENT)
     found: sqlite3.Row = row

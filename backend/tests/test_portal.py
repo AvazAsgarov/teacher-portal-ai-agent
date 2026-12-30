@@ -36,6 +36,16 @@ def test_class_for_returns_the_teachers_own_class(conn):
     assert portal.class_for(conn, T, "7A")["name"] == "7A"
 
 
+@pytest.mark.parametrize("name", ["7a", " 7A "])
+def test_class_names_ignore_case_and_outer_spaces(conn, name):
+    assert portal.class_for(conn, T, name)["name"] == "7A"
+
+
+def test_assessment_titles_ignore_case_and_outer_spaces(conn):
+    assert portal.score_summary(conn, T, "7a", " ksq-1 ", None).title == "KSQ-1"
+    assert len(portal.score_sheet(conn, T, "7a", "ksq-1")) == len(CLASS_7A)
+
+
 def test_a_foreign_and_an_unknown_class_are_refused_alike(conn):
     messages = []
     for name in ("7C", "9Z"):
@@ -52,6 +62,10 @@ def test_every_class_read_checks_the_teacher(conn):
         portal.score_summary(conn, T, "7C", None, None)
     with pytest.raises(portal.NotAllowed):
         portal.score_sheet(conn, T, "7C", "KSQ-1")
+    with pytest.raises(portal.NotAllowed):
+        portal.pupils(conn, T, "7C")
+    with pytest.raises(portal.NotAllowed):
+        portal.attendance_notes(conn, T, "7C", LAST_TUE)
 
 
 def test_attendance_is_by_period_and_pupil(conn):
@@ -165,3 +179,19 @@ def test_http_journal_lists_only_the_teachers_entries_newest_first(client, conn)
         ("scores", None, {"n": 1}),
     ]
     assert dump(conn) == before
+
+
+def test_http_attendance_uses_the_stored_class_name(client):
+    body = client.get("/api/classes/ 7a /attendance", params={"date": "2027-01-26"}).json()
+    assert body["class_name"] == "7A"
+    assert [x["period"] for x in body["lessons"]] == [3, 4]
+
+
+@pytest.mark.parametrize("value", ["1", "1800000000", "20270202", "2027-02-30", "sabah", ""])
+@pytest.mark.parametrize(
+    ("url", "key"), [("/api/timetable", "week"), ("/api/classes/7A/attendance", "date")]
+)
+def test_http_refuses_a_bad_date(client, url, key, value):
+    response = client.get(url, params={key: value})
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Tarix düzgün deyil. Nümunə: 2027-02-02."}

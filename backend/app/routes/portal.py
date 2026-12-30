@@ -1,5 +1,6 @@
 """Portal pages: timetable, attendance, scores, journal."""
 
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -26,9 +27,25 @@ def _http_errors() -> Iterator[None]:
         raise HTTPException(404, str(error)) from error
 
 
+_BAD_DATE = "Tarix düzgün deyil. Nümunə: 2027-02-02."
+
+
+def _day(value: str | None) -> date:
+    """A query date written as YYYY-MM-DD; the demo date when there is none."""
+    if value is None:
+        return clock.today()
+    # FastAPI would read a number as a timestamp and answer errors in English.
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    raise HTTPException(422, _BAD_DATE)
+
+
 @router.get("/timetable")
-def timetable(conn: Conn, teacher_id: Teacher, week: date | None = None) -> list[portal.Lesson]:
-    return portal.week_timetable(conn, teacher_id, week or clock.today())
+def timetable(conn: Conn, teacher_id: Teacher, week: str | None = None) -> list[portal.Lesson]:
+    return portal.week_timetable(conn, teacher_id, _day(week))
 
 
 @router.get("/classes/{name}/attendance")
@@ -36,10 +53,11 @@ def attendance(
     name: str,
     conn: Conn,
     teacher_id: Teacher,
-    day: Annotated[date | None, Query(alias="date")] = None,
+    text: Annotated[str | None, Query(alias="date")] = None,
 ) -> dict[str, Any]:
-    day = day or clock.today()
+    day = _day(text)
     with _http_errors():
+        name = portal.class_for(conn, teacher_id, name)["name"]
         students = portal.pupils(conn, teacher_id, name)
         saved = portal.attendance(conn, teacher_id, name, day)
         notes = portal.attendance_notes(conn, teacher_id, name, day)
