@@ -875,3 +875,25 @@ def test_status_edit_keeps_the_note_on_the_card(
     }
     confirm(conn, T, card.proposal_id, edits)
     assert saved_notes(conn) == ["xəstədir", "xəstədir"]
+
+
+def test_absent_again_covers_all_of_the_day(conn: sqlite3.Connection) -> None:
+    save(conn, ca("7B", ["Nihad"], periods=[2]))
+    card = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"])], "Nihad yoxdur"))
+    assert both_lessons(card, "Nihad") == ["absent", "absent"]
+
+
+def test_absence_in_the_second_lesson_adds_to_the_first(conn: sqlite3.Connection) -> None:
+    save(conn, ca("7B", ["Nihad"], periods=[1]))
+    card = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"])], "Nihad yoxdur"))
+    assert both_lessons(card, "Nihad") == ["absent", "absent"]
+    confirm(conn, T, card.proposal_id, None)
+    assert [saved_status(conn, "Nihad", p) for p in (1, 2)] == ["absent", "absent"]
+
+
+def test_absent_again_with_a_new_absence_covers_both(conn: sqlite3.Connection) -> None:
+    save(conn, ca("7B", ["Nihad"], periods=[2]))
+    wanted = [ca("7B", ["Nihad", "Leyla"])]
+    card = card_of(propose(conn, T, TUE, wanted, "Nihad yoxdur, Leyla yoxdur"))
+    assert both_lessons(card, "Nihad") == ["absent", "absent"]
+    assert both_lessons(card, "Leyla") == ["absent", "absent"]
