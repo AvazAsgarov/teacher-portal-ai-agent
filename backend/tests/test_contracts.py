@@ -127,3 +127,25 @@ def test_contracts_appear_in_openapi():
     schemas = client.get("/openapi.json").json()["components"]["schemas"]
     for model in models:
         assert type(model).__name__ in schemas
+
+
+@pytest.mark.parametrize("name", sorted({type(e).__name__ for e in events}))
+def test_event_type_is_required_in_openapi(name):
+    schemas = TestClient(app).get("/openapi.json").json()["components"]["schemas"]
+    assert "type" in schemas[name]["required"]
+
+
+@pytest.mark.parametrize("score", [-1, 100.5, float("nan"), float("inf")])
+def test_decided_score_must_be_within_0_100(score):
+    with pytest.raises(ValidationError):
+        c.RowDecision(row_id="r1", action="accept", student_id=1, score=score)
+
+
+@pytest.mark.parametrize(
+    "model",
+    [m for m in models if type(m).__name__.endswith(("Edits", "Decision"))],
+    ids=lambda m: type(m).__name__,
+)
+def test_edits_reject_unknown_fields(model):
+    with pytest.raises(ValidationError):
+        type(model).model_validate({**model.model_dump(), "teacher_id": 2})
