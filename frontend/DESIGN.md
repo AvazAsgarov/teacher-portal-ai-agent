@@ -14,7 +14,7 @@ high contrast, large type. Nothing depends on pale grey on white.
 - **Porcelain** surfaces: white, lit from above, with ink-tinted shadows that have an offset. Glass only where something
   really passes underneath: the header, the dock.
 - **Lacquer** for the one primary action on screen: deep ink blue with a bright upper edge.
-- **The letter ə is the mark.** It belongs to this language. Its stroke draws itself while the agent works.
+- **No letter and no logo.** The first navigation item, "AI agent", leads home. While the agent works, a small drop cut from the live silk moves beside the current step; nothing stands beside finished replies.
 
 ## Colour
 Ink `#10162b` for text, ink blue `#2742b8` for the agent and selection only. States: garnet = absent, amber = late, sea = excused,
