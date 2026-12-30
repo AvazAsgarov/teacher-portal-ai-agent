@@ -169,3 +169,56 @@ def test_named_periods_are_all_ticked_in_a_correction(
     base.rows[0].selected = False
     again = card(conn, periods=named, base=base, conversation_id="a")
     assert [r.period for r in again.rows if r.selected] == named
+
+
+def saved(conn: sqlite3.Connection, day: date) -> list[tuple[int, str, str]]:
+    found = conn.execute(
+        "select lesson_id, reason, status from substitutions where date = ? order by lesson_id",
+        (day.isoformat(),),
+    )
+    return [(r["lesson_id"], r["reason"], r["status"]) for r in found]
+
+
+def test_saved_values_and_a_second_approval_adds_nothing(conn: sqlite3.Connection) -> None:
+    found = card(conn, reason=" təlim ")
+    first = confirm(conn, T, found.proposal_id, None)
+    expected = sorted((r.lesson_id, "təlim", "sent") for r in found.rows)
+    assert saved(conn, NEXT_TUE) == expected
+    assert confirm(conn, T, found.proposal_id, None) == first
+    assert saved(conn, NEXT_TUE) == expected
+
+
+def test_another_teachers_requests_are_hidden(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "insert into substitutions (lesson_id, date, reason, status)"
+        " select l.id, ?, 'özgə', 'sent' from lessons l join classes c on c.id = l.class_id"
+        " where c.name = '7C' and l.weekday = 2 and l.period = 5",
+        (NEXT_TUE.isoformat(),),
+    )
+    assert len(saved(conn, NEXT_TUE)) == 1
+    assert [r["class_name"] for r in substitution.requests(conn, T)] == ["7A"]
+
+
+def test_a_reason_is_at_most_300_characters(conn: sqlite3.Connection) -> None:
+    refused = propose(conn, reason="a" * 301)
+    assert isinstance(refused, Refused)
+    assert refused.code == "reason_too_long"
+    found = card(conn, reason="a" * 300)
+    edits = {"selected": [found.rows[0].row_id], "reason": "a" * 301}
+    with pytest.raises(InvalidEdits):
+        confirm(conn, T, found.proposal_id, edits)
+    assert saved(conn, NEXT_TUE) == []
+
+
+def test_the_form_refuses_a_blank_reason_before_proposing(client: TestClient) -> None:
+    connection = app.dependency_overrides[get_conn]()
+    body = {"date": "2027-02-09", "reason": "  "}
+    sent = client.post("/api/manual/substitutions", json=body)
+    assert (sent.status_code, sent.json()["detail"]["code"]) == (422, "no_reason")
+    assert rows(connection, "proposals") == 0
+
+
+def test_a_missing_period_is_named_with_its_ordinal(conn: sqlite3.Connection) -> None:
+    refused = propose(conn, periods=[6])
+    assert isinstance(refused, Refused)
+    assert refused.message == "Həmin gün 6-cı dərsiniz yoxdur."

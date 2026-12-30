@@ -120,6 +120,8 @@ def manual_substitution(
 ) -> dict[str, Any]:
     """The form is its own approval: it creates a proposal and confirms it."""
     day = _day(body.date)
+    if not body.reason.strip():
+        raise HTTPException(422, {"code": "no_reason", "message": "Səbəbi yazın."})
     outcome = substitution.propose(
         conn, teacher_id, day, body.periods, body.reason, "Əvəzetmə forması"
     )

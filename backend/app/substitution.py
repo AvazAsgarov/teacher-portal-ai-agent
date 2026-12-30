@@ -12,8 +12,11 @@ from pydantic import ValidationError
 from app import clock, portal, proposals
 from app.contracts import SubstitutionCard, SubstitutionEdits, SubstitutionRow
 from app.proposals import Applied, InvalidEdits, Outcome, Ready, Refused
+from app.text import ordinal
 
 _DAYS_AHEAD = 21
+_MAX_REASON = 300
+_LONG_REASON = f"Səbəb ən çox {_MAX_REASON} simvol ola bilər."
 _WEEKDAYS = (
     "bazar ertəsi",
     "çərşənbə axşamı",
@@ -105,8 +108,10 @@ def propose(
         if periods is not None:
             missing = sorted(set(periods) - {lesson.period for lesson in taught})
             if missing:
-                return Refused("no_lesson", f"Həmin gün {missing[0]}-ci dərsiniz yoxdur.")
+                return Refused("no_lesson", f"Həmin gün {ordinal(missing[0])} dərsiniz yoxdur.")
             taught = [lesson for lesson in taught if lesson.period in periods]
+        if reason and len(reason) > _MAX_REASON:
+            return Refused("reason_too_long", _LONG_REASON)
         requested = set(_requested(conn, teacher_id, day))
         if all(lesson.id in requested for lesson in taught):
             return Refused("already_requested", "Bu dərslər üçün sorğu artıq göndərilib.")
@@ -173,6 +178,8 @@ def _apply(
     reason = reason.strip()
     if not reason:
         raise InvalidEdits("Səbəbi yazın.")
+    if len(reason) > _MAX_REASON:
+        raise InvalidEdits(_LONG_REASON)
     open_rows = {row.row_id: row for row in shown.rows if not row.exists}
     if not selected:
         raise InvalidEdits("Heç bir dərs seçilməyib.")
