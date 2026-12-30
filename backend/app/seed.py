@@ -13,7 +13,7 @@ _PUPILS = {
     "7A": (
         "Aysu Kərimli, Aysu Vəliyeva, Tunar Məmmədov, Elçin Quliyev, Günel Hüseynova,"
         " Kamran Abbasov, Səbinə Rzayeva, Orxan İsmayılov, Nigar Cəfərova, Rəşad Nəbiyev,"
-        " Fidan Şükürova, İlkin Babayev, Zəhra Mustafayeva, Murad Əhmədli, Ülviyyə Sadıqova"
+        " Fidan Şükürova, İlkin Babayev, Zəhra Mustafayeva, Anar Əhmədli, Ülviyyə Sadıqova"
     ),
     "7B": (
         "Nihad Süleymanov, Leyla Qasımova, Nərgiz Əliyeva, Ayxan Rəhimov, Çinarə Yusifova,"
