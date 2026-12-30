@@ -8,6 +8,7 @@ import pytest
 # Tests never call a paid API: an empty value here wins over a real key in .env.
 for _key in ("LLM_API_KEY", "LLM_BACKUP_KEY", "ELEVENLABS_API_KEY"):
     os.environ[_key] = ""
+os.environ["LLM_MODE"] = "offline"
 
 from app import db, seed  # noqa: E402
 

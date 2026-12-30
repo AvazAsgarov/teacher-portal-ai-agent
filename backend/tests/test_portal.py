@@ -118,7 +118,7 @@ def test_an_unknown_assessment_is_not_found(conn):
 
 
 def test_http_session_names_the_teacher_and_the_classes(client, monkeypatch):
-    monkeypatch.setattr("app.config.LLM_API_KEY", "")
+    monkeypatch.setattr("app.config.LLM_MODE", "offline")
     monkeypatch.setattr("app.config.ELEVENLABS_API_KEY", "")
     assert client.get("/api/session").json() == {
         "teacher": {"name": "Rəna Məlikova"},
@@ -127,7 +127,7 @@ def test_http_session_names_the_teacher_and_the_classes(client, monkeypatch):
         "mode": "offline",
         "speech": False,
     }
-    monkeypatch.setattr("app.config.LLM_API_KEY", "x")
+    monkeypatch.setattr("app.config.LLM_MODE", "live")
     monkeypatch.setattr("app.config.ELEVENLABS_API_KEY", "x")
     body = client.get("/api/session").json()
     assert (body["mode"], body["speech"]) == ("live", True)

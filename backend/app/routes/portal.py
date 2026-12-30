@@ -49,8 +49,7 @@ def session(conn: Conn, teacher_id: TeacherId) -> Session:
         teacher=Teacher(name=portal.teacher_name(conn, teacher_id)),
         today=clock.today(),
         classes=portal.class_names(conn, teacher_id),
-        # Without a model key the rule-based stand-in answers.
-        mode="live" if config.LLM_API_KEY else "offline",
+        mode=config.LLM_MODE,
         speech=bool(config.ELEVENLABS_API_KEY),
     )
 
