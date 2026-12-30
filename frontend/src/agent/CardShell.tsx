@@ -28,7 +28,7 @@ export function CardShell({ item, title, when, sentence, inked, warnings = [], c
       <header>
         <div className="card-title">
           <h3>{title}</h3>{when && <span>{when}</span>}
-          <Chip status={status} />
+          <Chip status={status} kind={item.kind} />
         </div>
         <blockquote>{parts.map((p, i) => (p.inked ? <mark key={i} style={{ animationDelay: `${250 + word++ * 110}ms` }}>{p.text}</mark> : p.text))}</blockquote>
         {warnings.map((w) => <p className="warning" key={w}><Warning weight="fill" /> {w}</p>)}
@@ -67,4 +67,4 @@ export function CardShell({ item, title, when, sentence, inked, warnings = [], c
 }
 
 const CHIP = { open: 'Yadda saxlanmayıb', saving: 'Yadda saxlanmayıb', saved: 'Yadda saxlanıldı', undoing: 'Yadda saxlanıldı', undone: 'Geri qaytarıldı', cancelled: 'Ləğv edildi', superseded: 'Əvəz olunub' }
-const Chip = ({ status }: { status: CardItem['status'] }) => <span className="chip" data-status={status}>{CHIP[status]}</span>
+const Chip = ({ status, kind }: Pick<CardItem, 'status' | 'kind'>) => <span className="chip" data-status={status}>{status === 'saved' && kind === 'substitution' ? 'Göndərildi' : CHIP[status]}</span>

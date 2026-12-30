@@ -26,7 +26,7 @@ export function Shell() {
   return (
     <div className="app" data-place={home ? (turns.length ? 'talk' : 'home') : 'page'}>
       <a className="skip" href="#main">Məzmuna keç</a>
-      <Silk place={home ? (turns.length ? 'talk' : 'home') : 'page'} />
+      <Silk place={home ? (turns.length ? 'talk' : 'home') : 'page'} busy={busy} />
       <header className="topbar">
         <Link to="/" className="brand" aria-label="Köməkçi, əsas səhifə"><Mark size={34} working={busy} /><span>Köməkçi</span></Link>
         <nav aria-label="Bölmələr">

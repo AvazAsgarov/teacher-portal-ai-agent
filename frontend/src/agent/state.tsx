@@ -31,7 +31,7 @@ interface Agent {
   session?: Session; sessionError?: string; retrySession: () => void
   today?: Timetable
   turns: Turn[]; busy: boolean
-  draft: string; setDraft: (v: string) => void
+  queued: boolean; draft: string; setDraft: (v: string) => void
   file: Attached | null; attach: (f: File) => Promise<void>; detach: () => void; uploading: string | null; fileError: string; clearFileError: () => void
   send: (text?: string) => void; answer: (turn: number, item: number, values: Record<string, string>) => void; stop: () => void; reset: () => void
   edit: (id: number, patch: (d: Draft) => Draft) => void
@@ -62,6 +62,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const [file, setFile] = useState<Attached | null>(null)
   const [uploading, setUploading] = useState<string | null>(null)
   const [fileError, setFileError] = useState('')
+  // Enter was pressed while the file was still being read: send as soon as it is ready.
+  const [queued, setQueued] = useState(false)
   const [sheet, setSheet] = useState(false)
   const [busy, setBusy] = useState(false)
   const conversation = useRef<Promise<string> | null>(null)
@@ -132,9 +134,16 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
   const send = useCallback((text?: string) => {
     const said = (text ?? draft).trim()
-    if (!said || uploading) return
+    if (!said) return
+    if (uploading) return setQueued(true)
     void run(said, { text: said, ...(file && { file_id: file.id }) }, file)
   }, [draft, file, run, uploading])
+
+  useEffect(() => {
+    if (!queued || uploading) return
+    setQueued(false)
+    if (file) send()
+  }, [file, queued, send, uploading])
 
   const answer = useCallback((turnId: number, index: number, values: Record<string, string>) => {
     if (running.current) return
@@ -150,7 +159,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     running.current = null
     conversation.current = null
     silk.mood = 'rest'
-    moveView(() => { setTurns([]); setBusy(false); setSheet(false); setDraft(''); setFile(null) })
+    moveView(() => { setTurns([]); setBusy(false); setSheet(false); setDraft(''); setFile(null); setQueued(false) })
   }, [])
 
   const attach = useCallback(async (f: File) => {
@@ -213,7 +222,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   return (
     <Context value={{
       session: session.data, sessionError: session.error, retrySession: session.retry, today: today.data,
-      turns, busy, draft, setDraft, file, attach, detach: () => setFile(null), uploading, fileError, clearFileError: () => setFileError(''),
+      turns, busy, queued, draft, setDraft, file, attach, detach: () => setFile(null), uploading, fileError, clearFileError: () => setFileError(''),
       send, answer, stop, reset, edit, confirm, cancel, undo, version, changed, sheet, setSheet, openCards,
     }}>{children}</Context>
   )

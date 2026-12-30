@@ -42,7 +42,7 @@
 .bar i { display: block; height: 100%; border-radius: 9px; background: linear-gradient(90deg, #8d9fe6, #2742b8); transition: width .4s var(--out); }
 .score-cell { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .score-cell .error-text { font-size: .8125rem; }
-.save-bar { position: sticky; bottom: 98px; z-index: 9; display: flex; align-items: center; gap: 18px; margin: 14px 12px 0; padding: 10px 10px 10px 22px; border-radius: 20px; background: rgb(255 255 255 / .9); backdrop-filter: blur(16px); box-shadow: var(--lift-2), 0 0 0 1px rgb(150 165 205 / .34); white-space: pre-wrap; }
+.save-bar { position: sticky; bottom: 104px; z-index: 9; display: flex; align-items: center; gap: 18px; margin: 14px 12px 0; padding: 10px 10px 10px 22px; border-radius: 20px; background: rgb(255 255 255 / .9); backdrop-filter: blur(16px); box-shadow: var(--lift-2), 0 0 0 1px rgb(150 165 205 / .34); white-space: pre-wrap; }
 .save-bar > [role=status] { flex: 1; font-weight: 520; }
 .save-bar .check { font-size: .9375rem; }
 .roster :is(input, label) { scroll-margin: 100px 0 210px; }
@@ -53,7 +53,6 @@
 .form h2 { font-size: 1.3125rem; letter-spacing: -.02em; margin-bottom: 16px; }
 .form fieldset { display: grid; gap: 14px; }
 .form label > span:first-child { display: block; margin-bottom: 6px; font-weight: 560; font-size: .9375rem; }
-.form select.field { appearance: none; background: #fff linear-gradient(45deg, transparent 50%, var(--ink-2) 50%, var(--ink-2) 62%, transparent 62%) right 15px center / 9px 9px no-repeat; }
 .form .button { margin-top: 4px; min-height: 48px; }
 .form .error-text { font-size: .875rem; margin-top: -8px; }
 .form > p { min-height: 24px; margin-top: 12px; }
@@ -92,6 +91,7 @@
 .run-said { font-weight: 560; font-size: 1.0625rem; line-height: 1.4; }
 .run-main .muted { font-size: .9375rem; margin-top: 2px; }
 .runs summary { cursor: pointer; font-size: .9375rem; color: var(--ink-2); }
+.runs summary { list-style: none; } .runs summary::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 8px; background: var(--ink-3); clip-path: polygon(0 28%, 14% 14%, 50% 52%, 86% 14%, 100% 28%, 50% 80%); } .runs [open] summary::after { rotate: 180deg; }
 .runs details ol { margin-top: 6px; font-size: .875rem; color: var(--ink-2); display: grid; gap: 4px; }
 .run-when { font-size: .875rem; color: var(--ink-2); } .run-when span { display: block; color: var(--ink-3); }
 .rate { display: flex; gap: 4px; margin-top: -8px; }

@@ -4,42 +4,48 @@ export const silk = { mood: 'rest' as Mood, level: 0, wave: -1 }
 /** A bright fold runs through the cloth once: the server confirmed a save. */
 export const sendWave = () => { silk.wave = 0 }
 
+const RESOLUTION = 0.75
 const VERTEX = `attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`
 const FRAGMENT = `
 precision highp float;
 uniform vec2 size; uniform float phase, energy, level, wave;
+// One sheet, bent by slow wide waves, then pleated along its own length: broad soft ridges with finer folds beside them.
 float cloth(vec2 p){
-  p.x += .42*sin(p.y*1.15 + phase*.33) + .17*sin(p.y*2.6 - phase*.21 + 1.7);
-  p.y += .20*sin(p.x*1.4 + phase*.18);
-  float h = .52*sin(p.x*2.5 + phase*.25);
-  h += .24*sin(p.x*4.9 + p.y*.9 - phase*.31);
-  h += (.055 + .05*energy)*sin(p.x*10.5 + p.y*2.3 + phase*.7);
-  h += level*.085*sin(p.x*19. - p.y*5. + phase*5.);
-  return h;
+  float t = phase*.12;
+  p += vec2(.55*sin(p.y*1.10 + t), .30*sin(p.x*.90 - t*.8));
+  p += vec2(.24*sin(p.y*2.30 - t*1.4 + 1.3), .16*sin(p.x*2.1 + t + .6));
+  float q = p.x*2.1 + p.y*.35;
+  float amp = .72 + .28*sin(p.y*1.3 + p.x*.6 + t);
+  float h = sin(q) + .46*amp*sin(q*2.27 + 1.1 + p.y*.5) + .21*amp*sin(q*4.9 + 2.2 - p.y*.8);
+  h += (.055 + .05*energy)*sin(q*11.3 + p.y*2.1 + phase*.6);
+  h += level*.07*sin(q*17. - phase*7.);
+  return h*.34;
 }
 void main(){
   vec2 uv = gl_FragCoord.xy/size;
-  vec2 p = (uv - .5)*vec2(size.x/size.y, 1.)*1.75;
-  float c = cos(.62), s = sin(.62);
-  p = mat2(c, -s, s, c)*p;
-  float e = .012;
+  vec2 p = (uv - .5)*vec2(size.x/size.y, 1.)*1.7;
+  p = mat2(.77, .64, -.64, .77)*p + vec2(.6, .2);
+  float e = .004;
   float h = cloth(p);
-  vec3 n = normalize(vec3(h - cloth(p + vec2(e, 0.)), h - cloth(p + vec2(0., e)), e*2.1));
-  vec3 light = normalize(vec3(-.55, .62, .72));
+  vec2 slope = vec2(cloth(p + vec2(e, 0.)) - h, cloth(p + vec2(0., e)) - h)/e;
+  vec3 n = normalize(vec3(-slope, 1.15));
+  vec3 light = normalize(vec3(-.62, .50, .60));
   float lit = dot(n, light)*.5 + .5;
-  float sheen = pow(max(dot(n, normalize(light + vec3(0., 0., 1.))), 0.), 34.);
-  float rim = pow(1. - n.z, 2.4);
-  vec3 shade = vec3(.655, .725, .875);
-  vec3 pearl = vec3(.935, .950, .982);
-  vec3 dawn  = vec3(1., .905, .815);
-  vec3 col = mix(shade, pearl, smoothstep(.10, .74, lit));
-  col = mix(col, dawn, smoothstep(.50, .98, lit)*smoothstep(-.35, .75, h)*.62);
-  col = mix(col, vec3(.70, .79, .955), rim*.30);
-  col += sheen*.30;
+  float spec = dot(n, normalize(light + vec3(0., 0., 1.)));
+  float gloss = pow(max(spec, 0.), 48.);
+  vec3 deep  = vec3(.640, .700, .835);
+  vec3 body  = vec3(.875, .902, .958);
+  vec3 pearl = vec3(.985, .986, .995);
+  vec3 dawn  = vec3(.995, .900, .810);
+  vec3 col = mix(deep, body, smoothstep(.12, .62, lit));
+  col = mix(col, pearl, smoothstep(.58, .95, lit));
+  // Low places keep the warm light that bounces between folds.
+  col = mix(col, dawn, smoothstep(.05, -.42, h)*smoothstep(.20, .95, lit)*.62);
+  col += gloss*.12;
   float band = exp(-pow((uv.x + (uv.y - .5)*.35 - wave*1.7 + .3)*5.5, 2.));
-  col += band*step(0., wave)*vec3(.20, .19, .15)*(.45 + lit);
-  // Fine grain: hides banding on projectors.
-  col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)))*43758.5453) - .5)*.008;
+  col += band*step(0., wave)*vec3(.24, .22, .16)*(.35 + lit);
+  // Fine grain hides banding on projectors.
+  col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)))*43758.5453) - .5)*.004;
   gl_FragColor = vec4(min(col, 1.), 1.);
 }`
 
@@ -66,7 +72,7 @@ export function drape(canvas: HTMLCanvasElement): () => void {
   const u = { size: at('size'), phase: at('phase'), energy: at('energy'), level: at('level'), wave: at('wave') }
 
   const still = matchMedia('(prefers-reduced-motion: reduce)')
-  let phase = 4.2, energy = 0, level = 0, last = 0, frame = 0
+  let phase = 70, energy = 0, level = 0, last = 0, frame = 0
   const draw = () => {
     gl.uniform2f(u.size, canvas.width, canvas.height)
     gl.uniform1f(u.phase, phase)
@@ -76,9 +82,9 @@ export function drape(canvas: HTMLCanvasElement): () => void {
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
   const fit = () => {
-    // The cloth is soft, so 0.6 of the CSS size is enough and keeps an ordinary laptop cool.
-    canvas.width = Math.max(1, Math.round(canvas.clientWidth * 0.6))
-    canvas.height = Math.max(1, Math.round(canvas.clientHeight * 0.6))
+    // The cloth is soft, so less than the CSS size is enough and keeps an ordinary laptop cool.
+    canvas.width = Math.max(1, Math.round(canvas.clientWidth * RESOLUTION))
+    canvas.height = Math.max(1, Math.round(canvas.clientHeight * RESOLUTION))
     gl.viewport(0, 0, canvas.width, canvas.height)
     draw()
   }
@@ -91,7 +97,7 @@ export function drape(canvas: HTMLCanvasElement): () => void {
     const target = silk.mood === 'work' ? 1 : silk.mood === 'listen' ? 0.45 : 0
     energy += (target - energy) * Math.min(1, dt * 2.5)
     level += ((silk.mood === 'listen' ? silk.level : 0) - level) * Math.min(1, dt * 9)
-    phase += dt * (0.22 + energy * 1.5)
+    phase += dt * (0.35 + energy * 4)
     if (silk.wave >= 0) silk.wave = silk.wave > 1 ? -1 : silk.wave + dt / 1.5
     draw()
   }

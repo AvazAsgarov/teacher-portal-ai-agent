@@ -70,13 +70,13 @@ export function Command({ variant, onFocus }: { variant: 'hero' | 'bar'; onFocus
                   {a.uploading ? <small>oxunur…</small> : <button type="button" aria-label="Faylı çıxar" onClick={a.detach}><X weight="bold" /></button>}
                 </span>
               )}
-              <span className="command-hint">{heard && draft ? 'Səsdən yazıldı. Göndərməzdən əvvəl yoxlayın.' : ''}</span>
+              <span className="command-hint" role="status">{a.queued ? 'Fayl oxunan kimi göndəriləcək.' : heard && draft ? 'Səsdən yazıldı. Göndərməzdən əvvəl yoxlayın.' : ''}</span>
               <button type="button" className="tool mic" aria-label="Səslə de" title="Səslə de" disabled={mic.state === 'asking' || a.busy}
                 aria-expanded={session?.speech === false ? phrases : undefined}
-                onClick={() => (session?.speech === false ? setPhrases((v) => !v) : void mic.start())}><Microphone /></button>
+                onClick={() => (session?.speech === false ? setPhrases((v) => !v) : void mic.start())}>{variant === 'hero' && 'Səslə de'}<Microphone /></button>
               {a.busy
                 ? <button type="button" className="send" aria-label="Dayandır" title="Dayandır" onClick={a.stop}><Stop weight="fill" /></button>
-                : <button className="send" aria-label="Göndər" title="Göndər" disabled={!draft.trim() || !!a.uploading}><ArrowUp weight="bold" /></button>}
+                : <button className="send" aria-label="Göndər" title="Göndər" disabled={!draft.trim() || a.queued}><ArrowUp weight="bold" /></button>}
             </>
           )}
         </div>
