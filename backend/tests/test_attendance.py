@@ -718,3 +718,60 @@ def test_identical_second_submit_adds_no_journal_entry(conn: sqlite3.Connection)
     assert (second["journal_id"], second["can_undo"]) == (None, False)
     assert second["message"] == "Dəyişiklik yoxdur, yadda saxlanılan məlumat eynidir."
     assert second["status"] == "confirmed"
+
+
+# --- Races and undo
+
+
+def together(*work: Callable[[], Any]) -> list[Any]:
+    """Run at the same moment; each result, or the proposal error it raised."""
+    barrier = Barrier(len(work))
+
+    def run(job: Callable[[], Any]) -> Any:
+        barrier.wait()
+        try:
+            return job()
+        except proposals.ProposalError as error:
+            return error
+
+    with ThreadPoolExecutor(len(work)) as pool:
+        return list(pool.map(run, work))
+
+
+def test_confirm_racing_a_newer_card(tmp_db: str) -> None:
+    conn = connect(tmp_db)
+    old = propose(conn, T, TUE, [ca("7B", ["Nihad"])], conversation_id="c").card.proposal_id
+    saved, _ = together(
+        lambda: confirm(connect(tmp_db), T, old, None),
+        lambda: propose(connect(tmp_db), T, TUE, [ca("7B", ["Leyla"])], conversation_id="c"),
+    )
+    status = conn.execute("select status from proposals where id = ?", (old,)).fetchone()[0]
+    if isinstance(saved, Superseded):
+        assert status == "superseded" and rows(conn, "attendance", TUE) == 0
+    else:
+        assert status == "confirmed" and rows(conn, "attendance", TUE) == 32
+
+
+def test_confirm_racing_undo(tmp_db: str) -> None:
+    conn = connect(tmp_db)
+    first = save(conn, ca("7B", ["Nihad"]))
+    pid = propose(conn, T, TUE, [late("7B", "Nihad")]).card.proposal_id
+    saved, undone = together(
+        lambda: confirm(connect(tmp_db), T, pid, None),
+        lambda: undo(connect(tmp_db), T, first["journal_id"]),
+    )
+    # Exactly one of the two wins; the other sees that the data changed.
+    assert [isinstance(saved, Stale), isinstance(undone, Stale)].count(True) == 1
+    if isinstance(saved, Stale):
+        assert rows(conn, "attendance", TUE) == 0
+    else:
+        assert saved_status(conn, "Nihad", 1) == "late"
+
+
+def test_undo_after_a_note_only_change(conn: sqlite3.Connection) -> None:
+    first = save(conn, ca("7B", ["Nihad"]))
+    second = confirm(conn, T, manual(conn, "absent", "xəstədir").card.proposal_id, None)
+    with pytest.raises(Stale):
+        undo(conn, T, first["journal_id"])
+    undo(conn, T, second["journal_id"])
+    assert saved_notes(conn) == [] and saved_status(conn, "Nihad", 1) == "absent"
