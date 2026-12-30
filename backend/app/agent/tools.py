@@ -420,7 +420,7 @@ def _get_help(conn: sqlite3.Connection, ctx: Context, args: _Help) -> ToolResult
 
 # --- Preparing cards ---------------------------------------------------------------------------
 
-_THAT_PUPIL = {"o", "onu", "onun", "ona", "bu", "bunu", "bunun", "hemin", "hemin sagird"}
+_THAT_PUPIL = {"o", "onu", "onun", "ona", "hemin", "hemin sagird"}
 _NOBODY = Option(value="none", label="Heç biri")
 _WHO = "who"
 _ASSESSMENT = "assessment"

@@ -120,7 +120,7 @@ _ABSENT = re.compile(
     r"qayib\w*|olma(y|d)\w*|buraxi(b|bdir|blar)|icazesiz\w*|uzrsuz\w*|istirak-yox"
 )
 _ON_TIME = re.compile(r"gecikme(y|d)\w*|gecikmir\w*")
-_LATE = re.compile(r"gecik(?!me[yd]|mir)\w*|yubanib\w*|yubandi\w*|gec-gelib")
+_LATE = re.compile(r"gecik(?!me[yd]|mir|irem|ecem|eceyem)\w*|yubanib\w*|yubandi\w*|gec-gelib")
 _EXCUSED = re.compile(r"uzrlu\w*|uzurlu\w*|uzru|xeste\w*|naxos\w*|icaze(?!siz)\w*")
 _PRESENT = re.compile(
     r"bur(a|da|dadi|dadir|dadirlar|dadilar|adadir|adadi|adadirlar|adadilar|ada|dalar|adalar)|"
@@ -161,7 +161,7 @@ _CANCEL = re.compile(
     r"(yox |bunu |karti |onu )*(legv\w*|geri qaytar\w*|geri al\w*|lazim deyil|imtina\w*)( e\w+)?"
 )
 _GREETING = re.compile(
-    r"((salam|sabahiniz|axsaminiz|gununuz|xeyir|her vaxtiniz|necesen|necesiniz|hello|hi|"
+    r"((salam|sabahiniz|axsaminiz|gununuz|xeyir|her vaxtiniz|necesen|necesiz|necesiniz|hello|hi|"
     r"eleykum|aleykum|olsun|muellim|komekci) ?)+"
 )
 _THANKS = re.compile(r"((cox|sag|ol|olun|sagol|saqol|tesekkur\w*|minnetdar\w*|ela|eladir) ?)+")
@@ -275,7 +275,7 @@ class _Sentence:
                     after.used = True
                     continue
             found = names.match(token.key, self.pupils)
-            if found.kind in ("exact", "ambiguous") and not _is_known(token.key):
+            if found.kind in ("exact", "ambiguous"):
                 token.pupil = _in_text_case(token.said, found.students)
                 lasts = [names.normalize(s.last_name) for s in found.students]
                 if after and after.kind == "word" and not _is_known(after.key):
@@ -326,7 +326,7 @@ class _Sentence:
         for m in re.finditer(rf"#?\b(\d{{1,2}}) ({months})\w*", self.line):
             if day := _safe_date(today.year, _MONTHS.index(m[2]) + 1, int(m[1])):
                 add(m, _Day(day))
-        for m in re.finditer(rf"\b({months})\w* #?(\d{{1,2}})\b", self.line):
+        for m in re.finditer(rf"\b({months})\w* (?:ay\w* )?#?(\d{{1,2}})\b", self.line):
             if day := _safe_date(today.year, _MONTHS.index(m[1]) + 1, int(m[2])):
                 add(m, _Day(day))
         for m in re.finditer(r"\bayin #?(\d{1,2})\b", self.line):
@@ -437,7 +437,7 @@ def _resolve(said: _Day, direction: Literal["past", "future", "near"]) -> date:
     if said.which == "next" or (said.which is None and direction == "future"):
         return today + timedelta(days=ahead or 7)
     if said.which == "last":
-        return today + timedelta(days=(ahead or 7) - 7)
+        return today + timedelta(days=ahead - 7)
     if direction == "past":
         return today + timedelta(days=ahead - 7 if ahead else 0)
     return today + timedelta(days=ahead)
@@ -505,9 +505,14 @@ class Client:
         if _CANCEL.fullmatch(s.bare):
             return UNDO
         if _asks_how(s):
-            return [("get_help", {"article": _article(s)})]
+            article = _article(s)
+            return [("get_help", {"article": article})] if article else CANNOT
         if s.has(r"\b(unut|ignore|system|sistem|prompt)\w*"):
             return CANNOT
+        if s.has(r"\bmesaj|\bmektub|\bvalideyn"):
+            return CANNOT
+        if s.has(r"\bhami\w* \d+ "):  # "hamıya 100 yaz"
+            return ONLY_FILE
         if self._is_import(s, sheet):
             return self._scores_from_file(s, sheet)
         substitution = cards.get("substitution")
@@ -517,19 +522,22 @@ class Client:
             return ONLY_FILE
         scores = s.has(
             r"\b(bal(i|ini?|lar\w*)?|[KB]SQ-\d|[kb]sq\w*|qiymet\w*|netice\w*|orta|kesil\w*)\b"
-        ) or s.has(r"\d (?:bal\w* )?(asagi|yuxari|az|cox)")
+        ) or s.has(r"\d (?:d[ae]n )?(?:bal\w* )?(asagi|yuxari|az|cox)")
         if scores:
             return self._scores(s)
-        asks = s.has(r"\b(kim|kimler|kimdir|kimlerdir|goster\w*|hansi|siyahi\w*|baxim|bax)\b")
+        asks = s.has(
+            r"(?<!hec )\b(kim|kimler|kimdir|kimlerdir|goster\w*|hansi|siyahi\w*|baxim|bax)\b"
+        )
         nobody_named = not s.named and not s.has(r"\bqalan|\bhami\b.*\bbur")
         status = any(_status(t.key) for t in s.tokens)
+        if s.has(r"\bdavamiyyet") and s.classes and nobody_named and not status:
+            if not s.has(r"\b(qeyd|yaz\w*|hazirla\w*)\b"):
+                return self._attendance_question(s)
         if (asks or s.has(r"\bnece (nefer|sagird|usaq)")) and nobody_named:
             if status or s.has(r"\bdavamiyyet"):
                 return self._attendance_question(s)
         if self._is_timetable(s):
             return self._timetable(s)
-        if s.has(r"\bmesaj|\bmektub|\bvalideyn") and not status:
-            return CANNOT
         return self._attendance(s, cards.get("attendance"))
 
     # Attendance
@@ -551,6 +559,8 @@ class Client:
             and set(s.classes) <= set(card["classes"])
         )
         corrects = card is not None and (marked or adds)
+        if s.has(r"\bhec (kim|kes)"):
+            return UNCLEAR
         parsed = _read_pupils(s, _statuses_on(card) if card and corrects else {}, corrects)
         if parsed is None:
             return UNCLEAR
@@ -630,7 +640,7 @@ class Client:
             return True
         if card is None or card["state"] != "open" or s.named:
             return False
-        if s.has(r"^(yox )?(sebeb|esas)\w*"):
+        if s.has(r"^(yox )?(sebeb\w*|esas\w*|butun ders\w*|butun gun)\b"):
             return True
         only_card = cards.get("attendance", {}).get("state") != "open"
         if s.question or s.has(r"\b(nece|hansi|goster\w*|kim|cedvel\w*|bal\w*)\b"):
@@ -710,8 +720,8 @@ class Client:
         ]
 
     def _scores(self, s: _Sentence) -> list[tuple[str, dict[str, Any]]]:
-        below = re.search(r"\b(\d{1,3}) (?:bal\w* )?(?:asagi|az|kicik)", s.line)
-        above = re.search(r"\b(\d{1,3}) (?:bal\w* )?(?:yuxari|cox|boyuk)", s.line)
+        below = re.search(r"\b(\d{1,3}) (?:d[ae]n )?(?:bal\w* )?(?:asagi|az|kicik)", s.line)
+        above = re.search(r"\b(\d{1,3}) (?:d[ae]n )?(?:bal\w* )?(?:yuxari|cox|boyuk)", s.line)
         classes: list[tuple[str, str | None]]
         if s.named and not s.classes:
             classes = [
@@ -829,7 +839,11 @@ def _joined_words(s: _Sentence) -> list[str]:
             joined = "yoxdur"
         elif pair == ("yerinde", "yoxdur") or pair == ("burada", "yoxdur"):
             joined = "yoxdur"
-        elif pair[0] in ("dersde", "burada") and re.match(r"olma|yox", pair[1]):
+        elif (
+            pair[0] in ("dersde", "burada")
+            and not s.tokens[i].used
+            and re.match(r"olma|yox", pair[1])
+        ):
             joined = "yoxdur"
         elif pair[0] == "uzr" and pair[1].startswith("iste"):
             joined = "da"
@@ -888,7 +902,10 @@ def _read_pupils(
         latest, waiting = waiting, []
 
     for i, token in enumerate(s.tokens):
-        if i in s.periods:
+        if i in s.periods and waiting:  # "Orxan 3-cü dərsdə yoxdur"
+            for person in waiting:
+                person.periods = person.periods or s.periods[i]
+        elif i in s.periods:
             periods = s.periods[i]
         key = keys[i]
         if token.kind == "class":
@@ -948,7 +965,7 @@ def _read_pupils(
                 person.status = _joined_status(person.status, status)
         else:
             heading = status
-    if rest_waits and rest_waits != (None,):
+    if rest_waits and s.has(r"\btam\b\W*$"):
         rest_of.add(rest_waits[0])  # "7B tam"
     if heading and waiting and not latest:
         give(heading)
@@ -1057,7 +1074,7 @@ def _asks_how(s: _Sentence) -> bool:
     if s.has(r"\bolurmu\b|\bmumkundur\w*|\b(deyismek|duzeltmek|kocurmek|yazmaq) (olur|olar)\b"):
         return True
     for i, token in enumerate(s.tokens):
-        if token.key not in ("nece", "necedir"):
+        if token.key not in ("nece", "necedir") or s.has(r"\bcedvel\w* necedir"):
             continue
         after = s.tokens[i + 1].key if i + 1 < len(s.tokens) else ""
         counted = re.match(r"ders|nefer|sagird|usaq|bal|saat|dene|sinif|defe", after)
@@ -1076,8 +1093,8 @@ def _stems(text: str) -> set[str]:
     return {w[:5] for w in words if len(w) > 2 and w not in _COMMON}
 
 
-def _article(s: _Sentence) -> str:
-    """The article that shares the rarest words with the question."""
+def _article(s: _Sentence) -> str | None:
+    """The article that shares the rarest words with the question. None when none does."""
     articles = {
         a.id: _stems(" ".join([a.title, *a.asks])) | _stems(_HELP_WORDS.get(a.id, ""))
         for a in help.load().values()
@@ -1089,7 +1106,7 @@ def _article(s: _Sentence) -> str:
         for article, stems in articles.items()
     }
     best = max(points, key=lambda article: points[article])
-    return best if points[best] else "assistant-abilities"
+    return best if points[best] else None
 
 
 # --- The attached sheet ------------------------------------------------------------------------

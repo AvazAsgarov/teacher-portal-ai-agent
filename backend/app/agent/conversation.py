@@ -128,7 +128,8 @@ def last_pupils(messages: list[Message], students: list[Student]) -> list[Studen
     """Pupils of the latest turn that names any. A name shared by two gives both, unless the
     turn also has the full name of one, for example from the teacher's choice."""
     starts = _turn_starts(messages)
-    for start, end in reversed(list(zip(starts, [*starts[1:], len(messages)], strict=True))):
+    turns = zip(starts, [*starts, len(messages)][1:], strict=True)
+    for start, end in reversed(list(turns)):
         said = "\n".join(m["content"] for m in messages[start:end] if m["role"] == "user")
         named = names.mentions(said, students)
         if named:

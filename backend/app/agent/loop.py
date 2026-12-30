@@ -41,9 +41,10 @@ _READING = "Cümləni oxuyuram"
 _PREPARING = "Kartı hazırlayıram"
 # The model says that something is done. Written as names.normalize writes it.
 _CLAIM = re.compile(
-    r"yadda saxla(?!nmay|ma)\w*(?:di|dim|dik|ib|mis\w*)\b|(?:qeyd|tesdiq|elave|legv) (?:etdi\w*|"
-    r"edildi|olundu|edilib|olunub)|tesdiqle(?:ndi|dim|nib|dik)|gonder(?:ildi|dim|ilib|dik)|"
-    r"kocur(?:uldu|dum|ulub|duk)|deyisdir(?:ildi|dim|ilib)|\bsaved\b"
+    r"yadda saxla(?!nmay|ma)\w*(?:di|dim|dik|ib|mis(?:am|iq|dir))\b"
+    r"|(?:qeyd|tesdiq|elave|legv) (?:etdi\w*|edildi|olundu|edilib|olunub)"
+    r"|tesdiqle(?:ndi|dim|nib|dik)|gonder(?:ildi|dim|ilib|dik)|kocur(?:uldu|dum|ulub|duk)"
+    r"|deyisdir(?:ildi|dim|ilib)|\bsaved\b"
 )
 _FILLERS = {"beli", "he", "secirem", "olan", "o", "odur", "adli", "sinif", "sinfinden"}
 
@@ -174,7 +175,7 @@ async def _after_choice(
     # The file is needed again when the question was about its scores.
     table = tools.table(conn, talk.teacher_id, talk.file_id)
     ctx = _context(conn, talk, record, "", table)
-    started = time.perf_counter()
+    started = time.monotonic()
     result = tools.answer(conn, ctx, talk.pending, choices)
     record.step("choice", started, _outcome(result), label, str(choices))
     talk.pending = None
@@ -212,7 +213,7 @@ async def _after_text(
     text: str,
     file_id: str | None,
 ) -> AsyncIterator[Event]:
-    ends = time.perf_counter() + LIMIT_SECONDS
+    ends = time.monotonic() + LIMIT_SECONDS
     yield StepEvent(label=_READING)
     if file_id:
         table = tools.table(conn, talk.teacher_id, file_id)  # refused before it is remembered
@@ -246,7 +247,7 @@ async def _after_text(
             label = tools.label(wanted.name)
             if label:
                 yield StepEvent(label=label)
-            started = time.perf_counter()
+            started = time.monotonic()
             result = tools.run(conn, ctx, wanted.name, wanted.arguments)
             record.step(call.name, started, _outcome(result), label, wanted.arguments)
             results.append(result)
@@ -285,7 +286,7 @@ async def _ask(
     ends: float,
     label: str | None,
 ) -> llm.Reply:
-    started = time.perf_counter()
+    started = time.monotonic()
     try:
         asked = prompt.messages(conn, talk, ctx.cards, ctx.table)
         # wait_for also gives up on a model that answers after the time is over.

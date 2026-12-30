@@ -60,7 +60,7 @@ class Log:
         self, conn: sqlite3.Connection, conversation_id: str, utterance: str, model: str
     ) -> None:
         self._conn = conn
-        self._started = time.perf_counter()
+        self._started = time.monotonic()
         self._steps = 0
         self.tokens = 0
         self.cost = 0.0
@@ -103,7 +103,7 @@ class Log:
                     tool,
                     arguments,
                     json.dumps(kept, ensure_ascii=False),
-                    round((time.perf_counter() - started) * 1000),
+                    round((time.monotonic() - started) * 1000),
                 ),
             )
 
@@ -116,7 +116,7 @@ class Log:
                     self.result,
                     self.stop_reason,
                     self.error,
-                    round((time.perf_counter() - self._started) * 1000),
+                    round((time.monotonic() - self._started) * 1000),
                     self.tokens,
                     self.cost,
                     self.run_id,
