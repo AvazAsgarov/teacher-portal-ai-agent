@@ -4,14 +4,13 @@ import json
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, timedelta
 from typing import Any
+
+from app.bells import PERIODS
 
 _FOREIGN_CLASS = "Bu sinif sizin sinifləriniz arasında deyil."
 _NO_ASSESSMENT = "Qiymətləndirmə tapılmadı."
-# Start of each period. Replace with `bells.PERIODS` once app/bells.py is merged.
-_BELLS = ("08:40", "09:25", "10:15", "11:00", "11:45", "12:30", "13:15")
-_LESSON = timedelta(minutes=40)
 
 
 class NotAllowed(Exception):
@@ -83,8 +82,8 @@ def week_timetable(conn: sqlite3.Connection, teacher_id: int, day: date) -> list
 
 def bell(period: int) -> tuple[str, str]:
     """When a lesson of that period starts and ends, as "08:40"."""
-    start = datetime.combine(date.min, time.fromisoformat(_BELLS[period - 1]))
-    return _BELLS[period - 1], f"{start + _LESSON:%H:%M}"
+    start, end = PERIODS[period]
+    return f"{start:%H:%M}", f"{end:%H:%M}"
 
 
 def teacher_name(conn: sqlite3.Connection, teacher_id: int) -> str:
