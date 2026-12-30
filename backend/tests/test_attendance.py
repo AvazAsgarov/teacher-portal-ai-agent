@@ -693,3 +693,28 @@ def test_name_inside_another_word_is_not_in_the_sentence(conn: sqlite3.Connectio
 @pytest.mark.parametrize("said", ["Nihadın", "Nihadla", "Nihad'ın", "Nihad—Leyla"])
 def test_case_endings_are_understood(conn: sqlite3.Connection, said: str) -> None:
     assert card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"])], f"{said} yoxdur")).lessons
+
+
+# --- Edits and repeats
+
+
+def test_edit_on_an_unselected_lesson_is_refused(conn: sqlite3.Connection) -> None:
+    card = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"])]))
+    first, second = card.lessons
+    edits = {
+        "selected_lessons": [first.lesson_id],
+        "statuses": {second.rows[0].row_id: "excused"},
+    }
+    with pytest.raises(InvalidEdits):
+        confirm(conn, T, card.proposal_id, edits)
+    assert rows(conn, "attendance", TUE) == 0
+
+
+def test_identical_second_submit_adds_no_journal_entry(conn: sqlite3.Connection) -> None:
+    first = confirm(conn, T, manual(conn, "absent").card.proposal_id, None)
+    second = confirm(conn, T, manual(conn, "absent").card.proposal_id, None)
+    assert rows(conn, "journal") == 1
+    assert first["can_undo"] is True and first["journal_id"] is not None
+    assert (second["journal_id"], second["can_undo"]) == (None, False)
+    assert second["message"] == "Dəyişiklik yoxdur, yadda saxlanılan məlumat eynidir."
+    assert second["status"] == "confirmed"

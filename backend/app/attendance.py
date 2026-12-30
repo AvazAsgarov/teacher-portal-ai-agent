@@ -702,6 +702,14 @@ def _checked(card: AttendanceCard, edits: Any) -> AttendanceEdits:
         raise InvalidEdits("Dərs bu kartda yoxdur.")
     if not set(checked.statuses) <= row_ids:
         raise InvalidEdits("Şagird bu kartda yoxdur.")
+    unselected = {
+        row.row_id
+        for block in card.lessons
+        if block.lesson_id not in checked.selected_lessons
+        for row in block.rows
+    }
+    if unselected & set(checked.statuses):
+        raise InvalidEdits("Seçilməmiş dərsdə dəyişiklik edilib.")
     if not checked.selected_lessons:
         raise InvalidEdits("Ən azı bir dərs seçin.")
     chosen = [
@@ -746,6 +754,8 @@ def _apply(
             before.append({**key, "status": old_status, "note": old_note})
             after.append({**key, "status": status, "note": note})
             _write(conn, after[-1])
+    if not after:
+        return Applied(before, after, "Dəyişiklik yoxdur, yadda saxlanılan məlumat eynidir.")
     return Applied(before, after, f"Davamiyyət yadda saxlanıldı: {len(blocks)} dərs.")
 
 
