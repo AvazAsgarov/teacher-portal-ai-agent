@@ -242,7 +242,7 @@ def _corrected_lessons(
 
     Without periods, a correction stays in the lessons that hold what it corrects.
     """
-    named = {student_id for student_id, _, _ in entry.exceptions}
+    named = {student_id: status for student_id, status, _ in entry.exceptions}
     if entry.periods is not None:
         return own, dict.fromkeys(named, own)
     saved = portal.attendance(conn, teacher_id, entry.class_name, day)
@@ -251,18 +251,22 @@ def _corrected_lessons(
     for lesson in own:
         if lesson.id in base_blocks:
             now[lesson.id] = {row.student_id: row.new for row in base_blocks[lesson.id].rows}
+
+    def differs(lesson: portal.Lesson, student_id: int) -> bool:
+        there = now[lesson.id].get(student_id, "present")
+        return there != "present" and there != named[student_id]
+
     lessons = [lesson for lesson in own if lesson.id in base_blocks]
     if not lessons:
-        corrects = any(
-            now[lesson.id].get(student_id, "present") != "present"
-            for lesson in own
-            for student_id in named
-        )
+        # Saying again what is saved corrects nothing: it is news about the whole day.
+        corrects = any(differs(lesson, student_id) for lesson in own for student_id in named)
         lessons = [lesson for lesson in own if lesson.period in saved] if corrects else own
     pupils = {}
     for student_id in named:
         missed = [
-            lesson for lesson in lessons if now[lesson.id].get(student_id) in ("absent", "excused")
+            lesson
+            for lesson in lessons
+            if differs(lesson, student_id) and now[lesson.id][student_id] != "late"
         ]
         pupils[student_id] = missed or lessons
     return lessons, pupils
