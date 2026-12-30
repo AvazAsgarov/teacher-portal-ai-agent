@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi",
+    "openpyxl>=3.1.5",
     "pydantic",
     "python-dotenv",
     "uvicorn",
@@ -15,6 +16,7 @@ dev = [
     "mypy",
     "pytest",
     "ruff",
+    "types-openpyxl>=3.1.5.20261230",
 ]
 
 [tool.pytest.ini_options]
