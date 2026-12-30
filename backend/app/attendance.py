@@ -4,12 +4,13 @@ import json
 import re
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
 from app import clock, names, portal, proposals
+from app.bells import PERIODS
 from app.contracts import (
     AttendanceCard,
     AttendanceEdits,
@@ -21,6 +22,7 @@ from app.contracts import (
 )
 from app.db import Student
 from app.proposals import Applied, InvalidEdits, NeedsChoice, Outcome, Ready, Refused, Stale
+from app.text import ordinal
 
 _WEEKDAYS = (
     "bazar ertəsi",
@@ -33,9 +35,9 @@ _WEEKDAYS = (
 )
 _NONE = Option(value="none", label="Heç biri")
 _DATE_QUESTION = "date"
-# Assumed bells: the first lesson starts at 08:00 and a new one every 55 minutes.
-_FIRST_BELL = time(8, 0)
-_BELL_STEP = timedelta(minutes=55)
+# "qalanları", "hamı", "digərləri", "başqa", "hər kəs", as names.normalize writes them.
+_PHRASE_BREAK = re.compile(r"[.,;:!?\"()«»“”—–\n]+")  # a name does not run across these
+_THE_REST = re.compile(r"(?<!\w)(?:qalan|hami|diger|basqa|her kes)")
 
 
 class PupilStatus(BaseModel):
@@ -54,7 +56,7 @@ class ClassAttendance(BaseModel):
 class ManualStatus(BaseModel):
     student_id: int
     status: Status
-    note: str | None = None
+    note: str | None = None  # None keeps the saved note; "" clears it
 
 
 class _Refusal(Exception):
@@ -103,18 +105,35 @@ def _row_id(lesson_id: int, student_id: int) -> str:
 # --- From names to pupils ---------------------------------------------------------------
 
 
+def _spoken(name: str, text: str) -> bool:
+    """Whether the sentence has `name` as whole words side by side, case endings allowed."""
+    wanted = [Student(0, "", name, "")]  # only the name is matched
+    length = len(name.replace("-", " ").split())
+    for phrase in _PHRASE_BREAK.split(text):
+        words = phrase.replace("-", " ").split()
+        for i in range(len(words) - length + 1):
+            if names.match(" ".join(words[i : i + length]), wanted).kind == "exact":
+                return True
+    return False
+
+
+def _full_name_spoken(student: Student, text: str) -> bool:
+    first, last = student.first_name, student.last_name
+    return _spoken(f"{first} {last}", text) or _spoken(f"{last} {first}", text)
+
+
 def _find(said: str, text: str, students: list[Student]) -> names.Match:
     """Match a name against the class, but never trust more than the sentence says."""
     found = names.match(said, students)
     if found.kind == "exact":
         # A surname the teacher did not say is a guess between two pupils.
         pupil = found.students[0]
-        if names.normalize(pupil.last_name) not in names.normalize(text):
+        if not _full_name_spoken(pupil, text):
             found = names.match(pupil.first_name, students)
     if found.kind == "none":
         raise _Refusal("unknown_name", f"{said} adlı şagird tapılmadı.")
     heard = {s.id for s in names.mentions(text, students)}
-    in_sentence = names.normalize(said) in names.normalize(text)
+    in_sentence = _spoken(said, text)
     if not in_sentence and not any(s.id in heard for s in found.students):
         raise _Refusal("name_not_in_sentence", f"Cümlədə {said} adı yoxdur.")
     return found
@@ -183,7 +202,9 @@ def _resolve(
             entry = by_class.setdefault(
                 pupil.class_name, _Entry(pupil.class_name, wanted.periods, wanted.others)
             )
-            entry.exceptions.append((pupil.id, said.status, said.note))
+            # Only the manual form may clear a note: an empty one here means "no note".
+            note = (said.note or "").strip() or None
+            entry.exceptions.append((pupil.id, said.status, note))
         entries += by_class.values()
     return entries, questions, dropped
 
@@ -197,7 +218,8 @@ def _lessons_of(entry: _Entry, taught: list[portal.Lesson]) -> list[portal.Lesso
         missing = sorted(set(entry.periods) - {t.period for t in lessons})
         if missing:
             raise _Refusal(
-                "no_lesson", f"{entry.class_name} sinfinin həmin gün {missing[0]}-ci dərsi yoxdur."
+                "no_lesson",
+                f"{entry.class_name} sinfinin həmin gün {ordinal(missing[0])} dərsi yoxdur.",
             )
         lessons = [t for t in lessons if t.period in entry.periods]
     if not lessons:
@@ -230,7 +252,7 @@ def _corrected_lessons(
 
 
 def _started(lesson: portal.Lesson) -> bool:
-    bell = datetime.combine(lesson.date, _FIRST_BELL) + (lesson.period - 1) * _BELL_STEP
+    bell = datetime.combine(lesson.date, PERIODS[lesson.period][0])
     return clock.display_now() >= bell
 
 
@@ -300,8 +322,8 @@ def _draft(
                 if said.setdefault((lesson.id, student_id), here) != here:
                     raise _Refusal("conflict", "Eyni şagird üçün iki fərqli status deyilib.")
                 new[lesson.id][student_id] = here
-                if note and here == status:
-                    notes[_row_id(lesson.id, student_id)] = note
+                if note is not None and here == status:
+                    notes[_row_id(lesson.id, student_id)] = note.strip()
 
     explicit = {student_id for _, student_id in said}
     lates = [i for statuses in new.values() for i, status in statuses.items() if status == "late"]
@@ -337,6 +359,28 @@ def _draft(
     return _Draft(blocks, explicit, notes)
 
 
+def _show_notes(conn: sqlite3.Connection, teacher_id: int, day: date, draft: _Draft) -> None:
+    """Put on each row the saved note and the note that approval will leave."""
+    for block in draft.lessons:
+        saved = portal.attendance_notes(conn, teacher_id, block.class_name, day)
+        for row in block.rows:
+            row.old_note = saved.get((block.period, row.student_id))
+            note = draft.notes.get(row.row_id)
+            if note is None and row.new == row.old:
+                note = row.old_note
+            row.note = note or None
+
+
+def _lost_notes(lessons: list[LessonBlock]) -> list[str]:
+    warnings = [
+        f"{row.name}: “{row.old_note}” qeydi {'dəyişəcək' if row.note else 'silinəcək'}."
+        for block in lessons
+        for row in block.rows
+        if row.old_note and row.note != row.old_note
+    ]
+    return list(dict.fromkeys(warnings))
+
+
 def _missing(text: str, students: list[Student], shown: set[int]) -> list[str]:
     """Names in the sentence that `shown` does not cover."""
     found = []
@@ -346,7 +390,7 @@ def _missing(text: str, students: list[Student], shown: set[int]) -> list[str]:
             continue
         if names.normalize(s.first_name) not in shown_names:
             found.append(s.first_name)
-        elif names.normalize(s.last_name) in names.normalize(text):
+        elif _full_name_spoken(s, text):
             found.append(_full_name(s))
     return found
 
@@ -510,6 +554,9 @@ def _propose(
         )
         return NeedsChoice([question], resume)
 
+    # The rest of the class is reset only on the teacher's word, not on the model's.
+    if not _THE_REST.search(names.normalize(utterance)):
+        classes = [c.model_copy(update={"others": "unspecified"}) for c in classes]
     text = f"{base.utterance}\n{utterance}" if base else utterance
     on_card = {block.class_name for block in base.lessons} if base else set()
     entries, questions, dropped = _resolve(
@@ -522,8 +569,9 @@ def _propose(
     draft = _draft(conn, teacher_id, day, entries, base)
     if base:
         draft.notes = {**_kept_notes(conn, base, draft), **draft.notes}
+    _show_notes(conn, teacher_id, day, draft)
     students = _students(conn, teacher_id, todays)
-    warnings = _warnings(students, draft, utterance, base, dropped)
+    warnings = _warnings(students, draft, utterance, base, dropped) + _lost_notes(draft.lessons)
     return Ready(_store(conn, teacher_id, day, draft, text, warnings, conversation_id, run_id))
 
 
@@ -587,9 +635,10 @@ def propose_manual(
             exceptions = [(s.student_id, s.status, s.note) for s in statuses]
             entry = _Entry(class_name, periods, "unspecified", exceptions)
             draft = _draft(conn, teacher_id, day, [entry], None)
-            return Ready(
-                _store(conn, teacher_id, day, draft, "Əl ilə daxil edilib", [], None, None)
-            )
+            _show_notes(conn, teacher_id, day, draft)
+            said = "Əl ilə daxil edilib"
+            warnings = _lost_notes(draft.lessons)
+            return Ready(_store(conn, teacher_id, day, draft, said, warnings, None, None))
     except _Refusal as refusal:
         return refusal.outcome
 
@@ -653,6 +702,14 @@ def _checked(card: AttendanceCard, edits: Any) -> AttendanceEdits:
         raise InvalidEdits("Dərs bu kartda yoxdur.")
     if not set(checked.statuses) <= row_ids:
         raise InvalidEdits("Şagird bu kartda yoxdur.")
+    unselected = {
+        row.row_id
+        for block in card.lessons
+        if block.lesson_id not in checked.selected_lessons
+        for row in block.rows
+    }
+    if unselected & set(checked.statuses):
+        raise InvalidEdits("Seçilməmiş dərsdə dəyişiklik edilib.")
     if not checked.selected_lessons:
         raise InvalidEdits("Ən azı bir dərs seçin.")
     chosen = [
@@ -690,12 +747,15 @@ def _apply(
                 note = payload["notes"].get(row.row_id) if status == row.new else None
             if note is None and status == old_status:
                 note = old_note
+            note = note or None  # "" is a note cleared on purpose
             if (status, note) == (old_status, old_note):
                 continue
             key = {"lesson_id": block.lesson_id, "date": day, "student_id": student.id}
             before.append({**key, "status": old_status, "note": old_note})
             after.append({**key, "status": status, "note": note})
             _write(conn, after[-1])
+    if not after:
+        return Applied(before, after, "Dəyişiklik yoxdur, yadda saxlanılan məlumat eynidir.")
     return Applied(before, after, f"Davamiyyət yadda saxlanıldı: {len(blocks)} dərs.")
 
 

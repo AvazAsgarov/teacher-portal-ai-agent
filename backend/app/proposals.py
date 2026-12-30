@@ -230,24 +230,28 @@ def _save(
     if isinstance(edits, BaseModel):
         edits = edits.model_dump(mode="json")
     applied = action.apply(conn, teacher_id, request["data"], json.loads(row["card"]), edits)
-    cursor = conn.execute(
-        "insert into journal"
-        " (teacher_id, proposal_id, run_id, kind, utterance, before, after, created_at)"
-        " values (?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            teacher_id,
-            row["id"],
-            request["run_id"],
-            row["kind"],
-            request["utterance"],
-            _json(applied.before),
-            _json(applied.after),
-            clock.utc().isoformat(),
-        ),
-    )
+    journal_id = None
+    if applied.before != applied.after:  # saving what is already there is not an event
+        cursor = conn.execute(
+            "insert into journal"
+            " (teacher_id, proposal_id, run_id, kind, utterance, before, after, created_at)"
+            " values (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                teacher_id,
+                row["id"],
+                request["run_id"],
+                row["kind"],
+                request["utterance"],
+                _json(applied.before),
+                _json(applied.after),
+                clock.utc().isoformat(),
+            ),
+        )
+        journal_id = cursor.lastrowid
     result = {
         "proposal_id": row["id"],
-        "journal_id": cursor.lastrowid,
+        "journal_id": journal_id,
+        "can_undo": journal_id is not None and action.undo is not None,
         "kind": row["kind"],
         "status": "confirmed",
         "message": applied.message,
