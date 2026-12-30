@@ -308,7 +308,7 @@ def _number(value: float) -> str:
 _GRADES = {"beş": 5, "altı": 6, "yeddi": 7, "səkkiz": 8, "doqquz": 9, "on": 10, "on bir": 11}
 _CLASS_IN_WORDS = re.compile(
     rf"\b({'|'.join(sorted(_GRADES, key=len, reverse=True))})[\s\-]+([abc])(?:e(?!\w)|e(?=[-'’]))?"
-    r"(?=\W|$|də|da|nin|nın|dən|dan|yə|ya|ni|nı)",
+    r"(?=(?:də|da|nin|nın|dən|dan|yə|ya|ni|nı)?(?!\w))",
     re.IGNORECASE,
 )
 
@@ -316,6 +316,12 @@ _CLASS_IN_WORDS = re.compile(
 def with_digits(text: str) -> str:
     """ "yeddi B-də" becomes "7B-də": speech arrives in words."""
     return _CLASS_IN_WORDS.sub(lambda m: f"{_GRADES[m[1].lower()]}{m[2].upper()}", text)
+
+
+def _says_class(text: str, class_name: str) -> bool:
+    grade, letter = class_name[:-1], names.normalize(class_name[-1])
+    said = names.normalize(with_digits(text))
+    return re.search(rf"(?<!\w){grade}\W{{0,2}}{letter}(?!\w{{5}})", said) is not None
 
 
 def _own_class(conn: sqlite3.Connection, ctx: Context, said: str) -> str:
@@ -331,7 +337,7 @@ def _own_class(conn: sqlite3.Connection, ctx: Context, said: str) -> str:
 def _answer(text: str, columns: list[str], rows: list[list[Any]], source: str) -> ToolResult:
     event = AnswerEvent(text=text, columns=columns, rows=rows, source=source)
     data = json.dumps(rows, ensure_ascii=False)
-    return ToolResult(f"Shown to the teacher: {text} {columns} {data}", event)
+    return ToolResult(f"Shown to the teacher: {text} {columns} {data}", event, stop=True)
 
 
 def _get_timetable(conn: sqlite3.Connection, ctx: Context, args: _Timetable) -> ToolResult:
@@ -505,6 +511,25 @@ def _name_that_pupil(
     return None
 
 
+# "qalanları", "hamı", "digərləri", "başqaları", "hər kəs", "7B tam", "bütün sinif".
+_EVERYONE = re.compile(r"(?<!\w)(?:qalan|hami|diger|basqa|her kes|tam|butun)")
+_ASK_WHO = "Kim yoxdur və ya gecikib? Adları yazın və ya “hamı buradadır” deyin."
+
+
+_NOT_THIS_ONE = re.compile(r"(\w+) yox\W+(?:\w+ ){0,2}?(\w+) (?:yoxdu|gelmeyib|gelmedi)")
+UNCLEAR = (
+    "Cümləni dəqiq başa düşmədim. Hər şagirdin adını və statusunu ayrıca yazın, məsələn:"
+    " “7B-də Nihad yoxdur, Leyla gecikib.”"
+)
+
+
+def _is_unclear(conn: sqlite3.Connection, ctx: Context) -> bool:
+    """ "Leyla yox, Lalə yoxdur": are both absent, or is it Lalə and not Leyla?"""
+    found = _NOT_THIS_ONE.search(names.normalize(ctx.utterance))
+    own = students(conn, ctx.teacher_id)
+    return found is not None and all(names.mentions(word, own) for word in found.groups())
+
+
 def _names_as_spoken(conn: sqlite3.Connection, ctx: Context, args: _ProposeAttendance) -> list[str]:
     """Put the sentence's own word in the place of a name the model has changed.
 
@@ -570,6 +595,12 @@ def _propose_attendance(
     for entry in args.classes:
         if entry.class_name:
             entry.class_name = _own_class(conn, ctx, entry.class_name)
+    # A card on which everyone is present needs the teacher's word for it.
+    named = any(entry.exceptions for entry in args.classes)
+    if not named and not _EVERYONE.search(names.normalize(ctx.utterance)):
+        return _refusal(_ASK_WHO)
+    if not args.corrects_card and _is_unclear(conn, ctx):
+        return _refusal(UNCLEAR)
     told, ctx = ctx, replace(ctx)  # the sentence may be completed below
     if unclear := _name_that_pupil(conn, ctx, args):
         return unclear
@@ -632,19 +663,28 @@ def _says_title(text: str, title: str) -> bool:
 def _which_assessment(
     conn: sqlite3.Connection, ctx: Context, class_name: str, args: _ProposeScores
 ) -> ToolResult | None:
-    """Ask when the sentence does not name the assessment: a misheard title is not guessed."""
+    """Ask when the sentence does not name both the class and the assessment.
+
+    A misheard title is not guessed, nor is a class that only the model has named.
+    """
     found = conn.execute(
-        "select a.title from assessments a join classes c on c.id = a.class_id"
-        " where c.name = ? order by a.date, a.id",
-        (class_name,),
-    )
-    titles = [row["title"] for row in found]
-    if args.assessment in titles and _says_title(ctx.utterance, args.assessment):
+        "select c.name, a.title from assessments a join classes c on c.id = a.class_id"
+        " where c.teacher_id = ? order by c.name, a.date, a.id",
+        (ctx.teacher_id,),
+    ).fetchall()
+    says_class = _says_class(ctx.utterance, class_name)
+    titles = [row["title"] for row in found if row["name"] == class_name]
+    if says_class and args.assessment in titles and _says_title(ctx.utterance, args.assessment):
         return None
+    options = [
+        Option(value=f"{row['name']}|{row['title']}", label=f"{row['name']}, {row['title']}")
+        for row in found
+        if row["name"] == class_name or not says_class
+    ]
     question = Question(
         id=_ASSESSMENT,
-        text=f"Ballar {class_name} sinfinin hansı qiymətləndirməsinə köçürülsün?",
-        options=[Option(value=title, label=title) for title in titles] + [_NOBODY],
+        text="Ballar hansı qiymətləndirməyə köçürülsün?",
+        options=[*options, _NOBODY],
     )
     return ToolResult(
         f"The teacher was asked: {question.text}",
@@ -794,12 +834,12 @@ def answer(
         ctx = replace(ctx, utterance=pending["utterance"], last_pupils=chosen)
         return run(conn, ctx, "propose_attendance", json.dumps(pending["args"]))
     if pending["kind"] == _ASSESSMENT:
-        title = choices[_ASSESSMENT]
-        if title == _NOBODY.value:
-            return _refusal("Onda ballar köçürülmədi. Qiymətləndirmənin adını yazın.")
-        said = pending["utterance"]
-        ctx = replace(ctx, utterance=f"{said} ({title})")  # the card shows what was chosen
-        chosen_args = {**pending["args"], "assessment": title}
+        if choices[_ASSESSMENT] == _NOBODY.value:
+            return _refusal("Onda ballar köçürülmədi. Sinfi və qiymətləndirməni yazın.")
+        class_name, title = choices[_ASSESSMENT].split("|")
+        # The card shows what was chosen.
+        ctx = replace(ctx, utterance=f"{pending['utterance']} ({class_name}, {title})")
+        chosen_args = {**pending["args"], "class_name": class_name, "assessment": title}
         return run(conn, ctx, "propose_scores", json.dumps(chosen_args))
     try:
         outcome = attendance.answer(

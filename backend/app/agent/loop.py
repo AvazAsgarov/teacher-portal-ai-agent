@@ -24,6 +24,7 @@ from app.contracts import (
     Event,
     GuideEvent,
     Question,
+    ScoresCard,
     StepEvent,
     SubstitutionCard,
     TextEvent,
@@ -324,7 +325,7 @@ def _outcome(result: tools.ToolResult) -> str:
 def _under(card: CardEvent) -> str:
     if isinstance(card.card, SubstitutionCard) and not card.card.reason:
         return "Kart hazırdır: səbəbi yazın, sonra göndərin."
-    if card.kind == "scores":
+    if isinstance(card.card, ScoresCard) and any(row.problem for row in card.card.rows):
         return "Kart hazırdır: işarələnmiş sətirləri yoxlayın, sonra təsdiqləyin."
     return "Kart hazırdır: yoxlayın, sonra təsdiqləyin."
 
@@ -356,7 +357,7 @@ def _finish_turn(
         said = texts[0] if len(texts) == 1 else "Kartlar hazırdır: yoxlayın, sonra təsdiqləyin."
         events.append(TextEvent(text=said))
     if any(result.stop for result in results) and talk.messages[-1]["role"] != "assistant":
-        spoken = [e.text for e in events if isinstance(e, TextEvent)]
+        spoken = [e.text for e in events if isinstance(e, TextEvent | AnswerEvent)]
         asked_for = [q.text for e in events if isinstance(e, ChoiceEvent) for q in e.questions]
         talk.messages.append(
             {"role": "assistant", "content": " ".join(spoken + asked_for) or "Bələdçi göstərildi."}

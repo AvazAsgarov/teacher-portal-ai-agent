@@ -42,10 +42,7 @@ UNDO = (
     "Mən özüm ləğv edə bilmirəm. Açıq kartı üzərindəki düymə ilə bağlayın, yadda saxlanmış"
     " davamiyyəti isə jurnal səhifəsindən geri qaytarın."
 )
-UNCLEAR = (
-    "Cümləni dəqiq başa düşmədim. Hər şagirdin adını və statusunu ayrıca yazın, məsələn:"
-    " “7B-də Nihad yoxdur, Leyla gecikib.”"
-)
+UNCLEAR = tools.UNCLEAR
 ONE_DAY = "Bir kartda yalnız bir gün ola bilər. Hər gün üçün ayrıca yazın."
 NO_FILE = "Əvvəlcə balların olduğu Excel faylını əlavə edin."
 NO_COLUMNS = (
@@ -280,7 +277,8 @@ class _Sentence:
                 lasts = [names.normalize(s.last_name) for s in found.students]
                 if after and after.kind == "word" and not _is_known(after.key):
                     closest = max(fuzz.ratio(after.key, last) for last in lasts)
-                    if closest >= 70 or after.key.endswith(("ov", "ova", "yev", "yeva", "li")):
+                    another = names.match(after.key, self.pupils).kind in ("exact", "ambiguous")
+                    if closest >= 70 or (after.said[0].isupper() and not another):
                         token.pupil = f"{token.said} {after.said}"  # not a pupil: the tool asks
                         after.used = True
             elif not _is_known(token.key) and len(token.key) >= 5:
@@ -434,7 +432,9 @@ def _resolve(said: _Day, direction: Literal["past", "future", "near"]) -> date:
     if said.which == "this":
         return monday + timedelta(days=said.weekday)
     ahead = (said.weekday - today.weekday()) % 7
-    if said.which == "next" or (said.which is None and direction == "future"):
+    if said.which == "next":  # tomorrow is called "sabah", not "gələn çərşənbə"
+        return today + timedelta(days=ahead if ahead > 1 else ahead + 7)
+    if said.which is None and direction == "future":
         return today + timedelta(days=ahead or 7)
     if said.which == "last":
         return today + timedelta(days=ahead - 7)
@@ -730,7 +730,7 @@ class Client:
                 for c in self._own_classes()
                 if names.match(name, [p for p in s.pupils if p.class_name == c]).kind
                 in ("exact", "ambiguous")
-            ]
+            ] or [(c, s.named[0]) for c in self._own_classes()]
         else:
             wanted: list[str | None] = [*s.named] or [None]
             classes = [(c, name) for c in s.classes or self._own_classes() for name in wanted]
