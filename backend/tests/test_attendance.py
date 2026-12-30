@@ -147,6 +147,33 @@ def test_late_applies_to_first_period_only(conn: sqlite3.Connection) -> None:
     assert [new_status(card, "Leyla", p) for p in (1, 2)] == ["late", "present"]
 
 
+def test_late_is_written_once_across_entries(conn: sqlite3.Connection) -> None:
+    wanted = [entry("7B", "late", ["Leyla"], periods=[p]) for p in (2, 1)]
+    card = propose(conn, T, TUE, wanted).card
+    assert [new_status(card, "Leyla", p) for p in (1, 2)] == ["late", "present"]
+
+
+def test_second_late_lesson_on_an_open_card_is_refused(conn: sqlite3.Connection) -> None:
+    base = card_of(propose(conn, T, TUE, [late("7B", "Leyla")]))
+    wanted = [entry("7B", "late", ["Leyla"], periods=[2])]
+    found = outcome(conn, T, TUE, wanted, base=base)
+    assert isinstance(found, Refused) and found.code == "late_twice"
+
+
+def test_edit_cannot_add_a_second_late_lesson(conn: sqlite3.Connection) -> None:
+    wanted = [
+        entry("7B", "absent", ["Leyla"], periods=[1]),
+        entry("7B", "late", ["Leyla"], periods=[2]),
+    ]
+    card = propose(conn, T, TUE, wanted).card
+    edits = {
+        "selected_lessons": [b.lesson_id for b in card.lessons],
+        "statuses": {card.lessons[0].rows[0].row_id: "late"},
+    }
+    with pytest.raises(InvalidEdits):
+        confirm(conn, T, card.proposal_id, edits)
+
+
 def test_absent_in_second_period_only(conn: sqlite3.Connection) -> None:
     card = propose(conn, T, TUE, [ca("7B", ["Nihad"], periods=[2])]).card
     assert [b.period for b in card.lessons] == [2]

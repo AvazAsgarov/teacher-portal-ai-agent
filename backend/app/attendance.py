@@ -234,6 +234,11 @@ def _started(lesson: portal.Lesson) -> bool:
     return clock.display_now() >= bell
 
 
+def _late_twice(lates: list[int], touched: set[int]) -> bool:
+    """Whether a pupil in `touched` is late to more than one lesson."""
+    return any(lates.count(student_id) > 1 for student_id in touched)
+
+
 def _draft(
     conn: sqlite3.Connection,
     teacher_id: int,
@@ -276,15 +281,22 @@ def _draft(
         if entry.others == "present":
             for lesson in own:
                 new[lesson.id] = dict.fromkeys(new[lesson.id], "present")
+    first_late: dict[int, int] = {}  # pupil -> first period of all entries that say late
+    for entry, own in planned:
+        for student_id, status, _ in entry.exceptions:
+            if status == "late":
+                periods = [lesson.period for lesson in own]
+                first_late[student_id] = min(periods + [first_late.get(student_id, periods[0])])
     said: dict[tuple[int, int], Status] = {}
     notes: dict[str, str] = {}
     for entry, own in planned:
         for student_id, status, note in entry.exceptions:
-            for place, lesson in enumerate(own):
+            for lesson in own:
                 if student_id not in new[lesson.id]:
                     raise portal.NotAllowed("Bu şagird həmin sinifdə deyil.")
                 # A pupil is late to the first lesson only, and present after it.
-                here: Status = "present" if status == "late" and place > 0 else status
+                is_later = status == "late" and lesson.period != first_late[student_id]
+                here: Status = "present" if is_later else status
                 if said.setdefault((lesson.id, student_id), here) != here:
                     raise _Refusal("conflict", "Eyni şagird üçün iki fərqli status deyilib.")
                 new[lesson.id][student_id] = here
@@ -292,6 +304,9 @@ def _draft(
                     notes[_row_id(lesson.id, student_id)] = note
 
     explicit = {student_id for _, student_id in said}
+    lates = [i for statuses in new.values() for i, status in statuses.items() if status == "late"]
+    if _late_twice(lates, explicit):
+        raise _Refusal("late_twice", "Gecikmə yalnız bir dərsə yazılır. Digər dərsi də deyin.")
     blocks = []
     for lesson in lessons:
         statuses = new[lesson.id]
@@ -640,15 +655,15 @@ def _checked(card: AttendanceCard, edits: Any) -> AttendanceEdits:
         raise InvalidEdits("Şagird bu kartda yoxdur.")
     if not checked.selected_lessons:
         raise InvalidEdits("Ən azı bir dərs seçin.")
-    late: set[int] = set()
-    for block in card.lessons:
-        if block.lesson_id not in checked.selected_lessons:
-            continue
-        for row in block.rows:
-            if checked.statuses.get(row.row_id, row.new) == "late":
-                if row.student_id in late and row.row_id in checked.statuses:
-                    raise InvalidEdits("Gecikmə yalnız birinci dərsə yazılır.")
-                late.add(row.student_id)
+    chosen = [
+        row
+        for block in card.lessons
+        if block.lesson_id in checked.selected_lessons
+        for row in block.rows
+    ]
+    lates = [r.student_id for r in chosen if checked.statuses.get(r.row_id, r.new) == "late"]
+    if _late_twice(lates, {r.student_id for r in chosen if r.row_id in checked.statuses}):
+        raise InvalidEdits("Gecikmə yalnız bir dərsə yazılır.")
     return checked
 
 
