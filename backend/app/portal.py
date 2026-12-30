@@ -87,10 +87,12 @@ def bell(period: int) -> tuple[str, str]:
     return f"{start:%H:%M}", f"{end:%H:%M}"
 
 
-def teacher_name(conn: sqlite3.Connection, teacher_id: int) -> str:
-    row = conn.execute("select name from teachers where id = ?", (teacher_id,)).fetchone()
-    name: str = row["name"]
-    return name
+def teacher(conn: sqlite3.Connection, teacher_id: int) -> sqlite3.Row:
+    """The name, and the form of address."""
+    row: sqlite3.Row = conn.execute(
+        "select name, address from teachers where id = ?", (teacher_id,)
+    ).fetchone()
+    return row
 
 
 def class_names(conn: sqlite3.Connection, teacher_id: int) -> list[str]:
