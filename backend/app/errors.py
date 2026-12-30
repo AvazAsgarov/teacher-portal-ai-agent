@@ -62,8 +62,9 @@ def install(app: FastAPI, page: Callable[[Request], Response | None]) -> None:
         code, message = _BY_STATUS.get(error.status_code, ("error", _INTERNAL))
         if isinstance(detail, dict):
             code, message = detail.get("code", code), detail.get("message", message)
-        # Without a text of ours the detail is the English name of the status.
-        elif detail != HTTPStatus(error.status_code).phrase:
+        # Without a text of ours the detail is English: the name of the status, or, for 400,
+        # FastAPI's own words about a body it could not read.
+        elif error.status_code != 400 and detail != HTTPStatus(error.status_code).phrase:
             message = str(detail)
         response = reply(error.status_code, code, message)
         response.headers.update(error.headers or {})

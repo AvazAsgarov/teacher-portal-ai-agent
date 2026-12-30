@@ -1,8 +1,7 @@
 """Uploaded Excel files and the manual scores form."""
 
 import sqlite3
-from dataclasses import asdict
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -11,6 +10,7 @@ from pydantic import BaseModel
 from app import files, proposals, scores, sheets
 from app.deps import current_teacher, get_conn
 from app.portal import NotAllowed
+from app.routes.proposals import Applied
 
 router = APIRouter()
 Conn = Annotated[sqlite3.Connection, Depends(get_conn)]
@@ -40,7 +40,7 @@ async def _read_file(request: Request) -> bytes:
 @router.post("/files")
 async def upload(
     request: Request, conn: Conn, teacher_id: Teacher, name: str = ""
-) -> dict[str, Any]:
+) -> files.FileInfo:
     """The body is the file itself. Nothing is saved to the gradebook here."""
     data = await _read_file(request)
     try:
@@ -48,11 +48,11 @@ async def upload(
         info = await run_in_threadpool(files.save, conn, teacher_id, name, data)
     except sheets.BadFile as error:
         raise _error(422, "bad_file", str(error)) from error
-    return asdict(info)
+    return info
 
 
 @router.post("/manual/scores")
-def manual_scores(body: ManualScores, conn: Conn, teacher_id: Teacher) -> dict[str, Any]:
+def manual_scores(body: ManualScores, conn: Conn, teacher_id: Teacher) -> Applied:
     """The form is its own approval: it creates a proposal and confirms it."""
     try:
         outcome = scores.propose_manual(
@@ -60,7 +60,8 @@ def manual_scores(body: ManualScores, conn: Conn, teacher_id: Teacher) -> dict[s
         )
         if isinstance(outcome, proposals.Refused):
             raise _error(422, outcome.code, outcome.message)
-        return proposals.confirm(conn, teacher_id, outcome.card.proposal_id, None)
+        saved = proposals.confirm(conn, teacher_id, outcome.card.proposal_id, None)
+        return Applied.model_validate(saved)
     except NotAllowed as error:
         raise _error(403, "not_allowed", str(error)) from error
     except proposals.InvalidEdits as error:

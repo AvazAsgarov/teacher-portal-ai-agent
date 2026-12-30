@@ -249,25 +249,41 @@ def _marked(row: dict[str, Any] | None) -> str | None:
     return f"{label} (qeyd: {row['note']})" if row["note"] else label
 
 
+def _numbers(periods: set[int]) -> str:
+    """`(1-ci dərs)`: which lessons of the day are meant."""
+    return f"({', '.join(ordinal(period) for period in sorted(periods))} dərs)"
+
+
 def attendance_changes(
     conn: sqlite3.Connection, before: list[dict[str, Any]], after: list[dict[str, Any]]
 ) -> Titled:
     """Pupils newly saved as present are only counted; everyone else is named.
 
-    One line covers all lessons with the same change. A pupil whose lessons changed in
-    different ways gets one line for each, with the lesson in the name.
+    One line covers all lessons with the same change. The title names the lessons when the
+    entry leaves out one of the class's lessons that day, and a line names them when it
+    holds for only some of the entry's lessons.
     """
-    lessons = {
-        row["id"]: (row["name"], row["period"])
-        for row in conn.execute(
-            "select l.id, c.name, l.period from lessons l join classes c on c.id = l.class_id"
-        )
-    }
+    day = after[0]["date"]
+    lessons: dict[int, tuple[str, int]] = {}
+    that_day: dict[str, set[int]] = {}  # class -> its periods on that weekday
+    for row in conn.execute(
+        "select l.id, c.name, l.period, l.weekday from lessons l"
+        " join classes c on c.id = l.class_id"
+    ):
+        lessons[row["id"]] = (row["name"], row["period"])
+        if row["weekday"] == date.fromisoformat(day).isoweekday():
+            that_day.setdefault(row["name"], set()).add(row["period"])
+    covered: dict[str, set[int]] = {}  # class -> periods this entry holds
+    for row in after:
+        class_name, period = lessons[row["lesson_id"]]
+        covered.setdefault(class_name, set()).add(period)
+    class_of: dict[int, str] = {}  # pupil -> class
     old = {(row["lesson_id"], row["student_id"]): row for row in before}
     changed: dict[int, dict[tuple[str | None, str | None], list[int]]] = {}
     unchanged_default: set[int] = set()
     for row in after:
         was = old.get((row["lesson_id"], row["student_id"]))
+        class_of[row["student_id"]] = lessons[row["lesson_id"]][0]
         words = (_marked(was), _marked(row))
         if words == (None, _STATUS["present"]):
             unchanged_default.add(row["student_id"])
@@ -280,15 +296,17 @@ def attendance_changes(
     for student_id, variants in sorted(changed.items()):
         for (was_words, now_words), periods in variants.items():
             name = names[student_id]
-            if len(variants) > 1:
-                numbers = ", ".join(ordinal(period) for period in sorted(periods))
-                name = f"{name} ({numbers} dərs)"
+            if len(variants) > 1 or set(periods) != covered[class_of[student_id]]:
+                name = f"{name} {_numbers(set(periods))}"
             changes.append({"name": name, "before": was_words, "after": now_words})
     rest = len(unchanged_default - set(changed))
     if rest:
         changes.append({"name": f"{rest} şagird", "before": None, "after": _STATUS["present"]})
-    classes = sorted({lessons[row["lesson_id"]][0] for row in after})
-    title = f"Davamiyyət: {', '.join(classes)} · {_day_and_month(after[0]['date'])}"
+    classes = [
+        name if periods >= that_day.get(name, set()) else f"{name} {_numbers(periods)}"
+        for name, periods in sorted(covered.items())
+    ]
+    title = f"Davamiyyət: {', '.join(classes)} · {_day_and_month(day)}"
     return title, changes
 
 
@@ -327,7 +345,7 @@ def scores_changes(
         {
             "name": names[row["student_id"]],
             "before": _score(old.get((row["assessment_id"], row["student_id"]))),
-            "after": _score(row),
+            "after": _score(row) or "bal yoxdur",  # cleared
         }
         for row in after
     ]
@@ -346,6 +364,19 @@ _CHANGES = {
 }
 
 
+def _still_saved(conn: sqlite3.Connection, after: list[dict[str, Any]]) -> bool:
+    """Whether every attendance row is still as that entry left it; undo requires it."""
+    for row in after:
+        now = conn.execute(
+            "select status, note from attendance"
+            " where lesson_id = ? and date = ? and student_id = ?",
+            (row["lesson_id"], row["date"], row["student_id"]),
+        ).fetchone()
+        if (tuple(now) if now else (None, None)) != (row["status"], row["note"]):
+            return False
+    return True
+
+
 def journal(conn: sqlite3.Connection, teacher_id: int) -> list[dict[str, Any]]:
     """The teacher's own changes, newest first, in words."""
     found = conn.execute(
@@ -356,9 +387,8 @@ def journal(conn: sqlite3.Connection, teacher_id: int) -> list[dict[str, Any]]:
     )
     entries = []
     for row in found:
-        title, changes = _CHANGES[row["kind"]](
-            conn, json.loads(row["before"]), json.loads(row["after"])
-        )
+        after = json.loads(row["after"])
+        title, changes = _CHANGES[row["kind"]](conn, json.loads(row["before"]), after)
         entries.append(
             {
                 "id": row["id"],
@@ -369,7 +399,9 @@ def journal(conn: sqlite3.Connection, teacher_id: int) -> list[dict[str, Any]]:
                 "changes": changes,
                 "created_at": row["created_at"],
                 "undone_at": row["undone_at"],
-                "can_undo": row["kind"] == "attendance" and row["undone_at"] is None,
+                "can_undo": row["kind"] == "attendance"
+                and row["undone_at"] is None
+                and _still_saved(conn, after),
             }
         )
     return entries
