@@ -27,6 +27,8 @@ class AttendanceRow(BaseModel):
     name: str
     old: Status | None
     new: Status
+    old_note: str | None = None
+    note: str | None = None  # what approval will save
 
 
 class LessonBlock(BaseModel):

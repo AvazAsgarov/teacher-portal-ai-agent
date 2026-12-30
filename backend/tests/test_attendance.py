@@ -389,6 +389,70 @@ def test_superseded_card_cannot_be_confirmed(conn: sqlite3.Connection) -> None:
     confirm(conn, T, new.proposal_id, None)
 
 
+# --- Notes
+
+
+def noted(note: str | None = "xəstədir") -> dict[str, Any]:
+    wanted = ca("7B", ["Nihad"])
+    wanted["exceptions"][0]["note"] = note  # type: ignore[index]
+    return wanted
+
+
+def manual(conn: sqlite3.Connection, status: str, note: str | None = None) -> Ready:
+    statuses = [attendance.ManualStatus(student_id=16, status=status, note=note)]
+    found = attendance.propose_manual(conn, T, TUE, "7B", None, statuses)
+    assert isinstance(found, Ready), found
+    return found
+
+
+def saved_notes(conn: sqlite3.Connection) -> list[str]:
+    found = conn.execute("select note from attendance where note is not null")
+    return [row["note"] for row in found]
+
+
+def test_card_shows_the_new_note(conn: sqlite3.Connection) -> None:
+    card = card_of(propose(conn, T, TUE, [noted()]))
+    row = card.lessons[0].rows[0]
+    assert (row.old_note, row.note) == (None, "xəstədir") and card.warnings == []
+
+
+def test_card_shows_a_kept_note(conn: sqlite3.Connection) -> None:
+    save(conn, noted())
+    card = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"])]))
+    row = card.lessons[0].rows[0]
+    assert (row.old_note, row.note) == ("xəstədir", "xəstədir") and card.warnings == []
+
+
+def test_card_warns_when_a_note_will_be_lost(conn: sqlite3.Connection) -> None:
+    save(conn, noted())
+    card = card_of(propose(conn, T, TUE, [late("7B", "Nihad")]))
+    row = card.lessons[0].rows[0]
+    assert (row.old_note, row.note) == ("xəstədir", None)
+    assert card.warnings == ["Nihad Süleymanov: “xəstədir” qeydi silinəcək."]
+
+
+def test_card_warns_when_a_note_will_be_replaced(conn: sqlite3.Connection) -> None:
+    save(conn, noted())
+    card = card_of(propose(conn, T, TUE, [noted("ailə səbəbi")]))
+    assert card.warnings == ["Nihad Süleymanov: “xəstədir” qeydi dəyişəcək."]
+
+
+def test_empty_note_from_the_model_clears_nothing(conn: sqlite3.Connection) -> None:
+    save(conn, noted())
+    card = card_of(propose(conn, T, TUE, [noted("")]))
+    assert card.lessons[0].rows[0].note == "xəstədir"
+
+
+def test_manual_form_keeps_or_clears_a_note(conn: sqlite3.Connection) -> None:
+    save(conn, noted())
+    confirm(conn, T, manual(conn, "absent").card.proposal_id, None)
+    assert saved_notes(conn) == ["xəstədir", "xəstədir"]
+    cleared = card_of(manual(conn, "absent", ""))
+    assert cleared.lessons[0].rows[0].note is None
+    confirm(conn, T, cleared.proposal_id, None)
+    assert saved_notes(conn) == []
+
+
 # --- Choices
 
 

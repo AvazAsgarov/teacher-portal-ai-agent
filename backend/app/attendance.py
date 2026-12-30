@@ -54,7 +54,7 @@ class ClassAttendance(BaseModel):
 class ManualStatus(BaseModel):
     student_id: int
     status: Status
-    note: str | None = None
+    note: str | None = None  # None keeps the saved note; "" clears it
 
 
 class _Refusal(Exception):
@@ -183,7 +183,9 @@ def _resolve(
             entry = by_class.setdefault(
                 pupil.class_name, _Entry(pupil.class_name, wanted.periods, wanted.others)
             )
-            entry.exceptions.append((pupil.id, said.status, said.note))
+            # Only the manual form may clear a note: an empty one here means "no note".
+            note = (said.note or "").strip() or None
+            entry.exceptions.append((pupil.id, said.status, note))
         entries += by_class.values()
     return entries, questions, dropped
 
@@ -300,8 +302,8 @@ def _draft(
                 if said.setdefault((lesson.id, student_id), here) != here:
                     raise _Refusal("conflict", "Eyni şagird üçün iki fərqli status deyilib.")
                 new[lesson.id][student_id] = here
-                if note and here == status:
-                    notes[_row_id(lesson.id, student_id)] = note
+                if note is not None and here == status:
+                    notes[_row_id(lesson.id, student_id)] = note.strip()
 
     explicit = {student_id for _, student_id in said}
     lates = [i for statuses in new.values() for i, status in statuses.items() if status == "late"]
@@ -335,6 +337,28 @@ def _draft(
             )
         )
     return _Draft(blocks, explicit, notes)
+
+
+def _show_notes(conn: sqlite3.Connection, teacher_id: int, day: date, draft: _Draft) -> None:
+    """Put on each row the saved note and the note that approval will leave."""
+    for block in draft.lessons:
+        saved = portal.attendance_notes(conn, teacher_id, block.class_name, day)
+        for row in block.rows:
+            row.old_note = saved.get((block.period, row.student_id))
+            note = draft.notes.get(row.row_id)
+            if note is None and row.new == row.old:
+                note = row.old_note
+            row.note = note or None
+
+
+def _lost_notes(lessons: list[LessonBlock]) -> list[str]:
+    warnings = [
+        f"{row.name}: “{row.old_note}” qeydi {'dəyişəcək' if row.note else 'silinəcək'}."
+        for block in lessons
+        for row in block.rows
+        if row.old_note and row.note != row.old_note
+    ]
+    return list(dict.fromkeys(warnings))
 
 
 def _missing(text: str, students: list[Student], shown: set[int]) -> list[str]:
@@ -522,8 +546,9 @@ def _propose(
     draft = _draft(conn, teacher_id, day, entries, base)
     if base:
         draft.notes = {**_kept_notes(conn, base, draft), **draft.notes}
+    _show_notes(conn, teacher_id, day, draft)
     students = _students(conn, teacher_id, todays)
-    warnings = _warnings(students, draft, utterance, base, dropped)
+    warnings = _warnings(students, draft, utterance, base, dropped) + _lost_notes(draft.lessons)
     return Ready(_store(conn, teacher_id, day, draft, text, warnings, conversation_id, run_id))
 
 
@@ -587,9 +612,10 @@ def propose_manual(
             exceptions = [(s.student_id, s.status, s.note) for s in statuses]
             entry = _Entry(class_name, periods, "unspecified", exceptions)
             draft = _draft(conn, teacher_id, day, [entry], None)
-            return Ready(
-                _store(conn, teacher_id, day, draft, "Əl ilə daxil edilib", [], None, None)
-            )
+            _show_notes(conn, teacher_id, day, draft)
+            said = "Əl ilə daxil edilib"
+            warnings = _lost_notes(draft.lessons)
+            return Ready(_store(conn, teacher_id, day, draft, said, warnings, None, None))
     except _Refusal as refusal:
         return refusal.outcome
 
@@ -690,6 +716,7 @@ def _apply(
                 note = payload["notes"].get(row.row_id) if status == row.new else None
             if note is None and status == old_status:
                 note = old_note
+            note = note or None  # "" is a note cleared on purpose
             if (status, note) == (old_status, old_note):
                 continue
             key = {"lesson_id": block.lesson_id, "date": day, "student_id": student.id}
