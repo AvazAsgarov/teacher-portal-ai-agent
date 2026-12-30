@@ -39,6 +39,12 @@ def test_a_foreign_and_an_unknown_file_are_refused_alike(
         files.get(conn, teacher, info.file_id if own else "nope")
 
 
+def test_a_reset_forgets_uploads(conn: sqlite3.Connection) -> None:
+    files.save(conn, T, "a.xlsx", make_files.demo())
+    seed.reset(conn)
+    assert rows(conn, "uploaded_files") == 0
+
+
 def test_a_damaged_file_is_not_stored(conn: sqlite3.Connection) -> None:
     with pytest.raises(sheets.BadFile):
         files.save(conn, T, "a.xlsx", b"plain text")

@@ -56,6 +56,12 @@ SCHEMA = {
         score real check (score between 0 and 100),  -- null means no score, never 0
         note text,
         primary key (assessment_id, student_id)""",
+    "uploaded_files": """
+        id text primary key,
+        teacher_id integer not null references teachers,
+        name text not null,
+        data blob not null,
+        created_at text not null""",
     "substitutions": """
         id integer primary key,
         lesson_id integer not null references lessons,

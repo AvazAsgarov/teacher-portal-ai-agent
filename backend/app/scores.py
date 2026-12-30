@@ -18,6 +18,7 @@ from app.proposals import Applied, InvalidEdits, Outcome, Ready, Refused
 
 _MAX_NAME = 100
 _MAX_NOTE = 300
+_MAX_RAW = 100
 _MANUAL = "Əl ilə daxil edilib"
 _RANGE = "Bal 0 ilə 100 arasında olmalıdır."
 _APOSTROPHES = str.maketrans("", "", "'’‘ʼ")
@@ -118,11 +119,13 @@ def _score_rows(
             ScoreRow(
                 row_id=str(line.row),
                 file_name=line.name[:_MAX_NAME],
+                raw_score=line.raw_score[:_MAX_RAW],
                 student_id=pupil.id if pupil else None,
                 name=_full_name(pupil) if pupil else line.name[:_MAX_NAME],
                 score=line.score,
                 old=old,
                 note=note,
+                old_note=old_note,
                 problem=problem,
                 suggestions=[_option(conn, assessment_id, s) for s in close],
             )
@@ -201,15 +204,11 @@ def propose(
             class_name=class_name,
             assessment=target["title"],
             utterance=utterance,
+            warnings=[w for w in [sheets_note(table)] if w],
             rows=rows,
             missing=[_full_name(s) for s in students if s.id not in covered],
         )
-        payload = {
-            "class_name": class_name,
-            "assessment_id": target["id"],
-            "manual": False,
-            "sheets_note": sheets_note(table),
-        }
+        payload = {"class_name": class_name, "assessment_id": target["id"], "manual": False}
         return _store(conn, teacher_id, card, payload, conversation_id, run_id)
 
 
@@ -247,14 +246,17 @@ def propose_manual(
             class_name=class_name,
             assessment=target["title"],
             utterance=_MANUAL,
+            warnings=[],
             rows=[
                 ScoreRow(
                     row_id=str(e.student_id),
                     file_name="",
+                    raw_score="",
                     student_id=e.student_id,
                     name=_full_name(students[e.student_id]),
                     score=e.score,
                     old=_saved(conn, target["id"], e.student_id)[0],
+                    old_note=_saved(conn, target["id"], e.student_id)[1],
                     note=(e.note or "").strip(),
                     problem=None,
                     suggestions=[],
@@ -348,8 +350,6 @@ def _apply(
             after[-1],
         )
     message = f"{card.class_name}, {card.assessment}: {len(after)} şagirdin balı yadda saxlanıldı."
-    if payload.get("sheets_note"):
-        message += f" {payload['sheets_note']}"
     return Applied(before, after, message)
 
 

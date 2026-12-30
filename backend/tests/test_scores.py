@@ -340,13 +340,31 @@ def test_an_unknown_assessment_is_refused(conn: sqlite3.Connection) -> None:
     assert "KSQ-1, KSQ-2" in found.message
 
 
-def test_unread_sheets_are_told(conn: sqlite3.Connection) -> None:
+def test_unread_sheets_are_told_on_the_card(conn: sqlite3.Connection) -> None:
     table = sheet((PUPILS[0], 80), other=True)
-    note = "Faylın yalnız «Sheet» vərəqi oxundu. Oxunmayan vərəqlər: 7A."
-    assert scores.sheets_note(table) == note
-    assert scores.sheets_note(read_table(make_files.clean())) is None
-    result = confirm(conn, T, card(conn, table).proposal_id, None)
-    assert result["message"].endswith(note)
+    assert card(conn, table).warnings == [
+        "Faylın yalnız «Sheet» vərəqi oxundu. Oxunmayan vərəqlər: 7A."
+    ]
+    assert demo_card(conn).warnings == []
+
+
+def test_an_unreadable_value_is_kept_as_text(conn: sqlite3.Connection) -> None:
+    found = card(conn, full(("Nihad Süleymanov", "abc")))
+    assert [r.raw_score for r in found.rows[:2]] == ["abc", "60"]
+
+
+@pytest.mark.parametrize(("note", "problem"), [("yeni", "overwrite"), (None, None)])
+def test_an_existing_note_is_shown(
+    conn: sqlite3.Connection, note: str | None, problem: str | None
+) -> None:
+    conn.execute(
+        "update scores set note = 'köhnə' where student_id = ? and assessment_id = ?",
+        (pupil_id(conn, "Nihad Süleymanov"), assessment_id(conn, "7B")),
+    )
+    conn.commit()
+    found = card(conn, full(("Nihad Süleymanov", 72, note)), assessment="KSQ-1")
+    nihad = row(found, "Nihad Süleymanov")
+    assert (nihad.old_note, nihad.note, nihad.problem) == ("köhnə", note or "", problem)
 
 
 @pytest.mark.parametrize(
