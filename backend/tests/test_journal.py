@@ -226,3 +226,21 @@ def test_openapi_has_a_named_reply_for_every_route(client):
             assert "$ref" in schema or "$ref" in schema.get("items", {}), path
             checked += 1
     assert checked == 13
+
+
+def test_http_a_saved_score_form_is_journalled_in_words(client, conn):
+    assessment = portal.assessments(conn, T, "7B")[0]["id"]
+    body = {
+        "class_name": "7B",
+        "assessment_id": assessment,
+        "rows": [{"student_id": CLASS_7B[0].id, "score": 87.5, "note": None}],
+    }
+    saved = client.post("/api/manual/scores", json=body)
+    assert saved.status_code == 200, saved.text
+
+    (entry,) = client.get("/api/journal").json()
+    assert (entry["kind"], entry["utterance"], entry["can_undo"]) == ("scores", None, False)
+    assert entry["title"] == "Ballar: 7B, KSQ-1"
+    assert entry["changes"] == [{"name": "Nihad Süleymanov", "before": "72", "after": "87,5"}]
+    refused = client.post(f"/api/journal/{entry['id']}/undo")
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "no_undo")
