@@ -1,6 +1,7 @@
 """Attendance: from what the teacher said to a card, and from an approved card to saved rows."""
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -119,6 +120,21 @@ def _find(said: str, text: str, students: list[Student]) -> names.Match:
     return found
 
 
+def _says_class(text: str, class_name: str) -> bool:
+    """Whether the sentence names the class: "7B-də", "7 b", "7bdən"."""
+    grade, letter = names.normalize(class_name[:-1]), names.normalize(class_name[-1])
+    ending = r"(?:d[ea]n?|n?[iu]n|n?[iu]|y?[ea])?"
+    pattern = rf"(?<!\w){re.escape(grade)}\W*{re.escape(letter)}{ending}(?!\w)"
+    return re.search(pattern, names.normalize(text)) is not None
+
+
+def _scope(class_name: str | None, text: str, todays: set[str], on_card: set[str]) -> set[str]:
+    """Classes to look for a pupil in. A class only the model named is not trusted."""
+    if class_name and _says_class(text, class_name):
+        return {class_name}
+    return on_card if class_name in on_card else todays
+
+
 def _resolve(
     conn: sqlite3.Connection,
     teacher_id: int,
@@ -126,6 +142,7 @@ def _resolve(
     classes: list[ClassAttendance],
     text: str,
     answers: dict[str, str],
+    on_card: set[str],
 ) -> tuple[list[_Entry], list[Question], list[str]]:
     """Entries with pupil ids, all open questions together, and names the teacher dropped."""
     entries: list[_Entry] = []
@@ -133,10 +150,12 @@ def _resolve(
     dropped: list[str] = []
     todays = {lesson.class_name for lesson in taught}
     for i, wanted in enumerate(classes):
-        scope = {wanted.class_name} if wanted.class_name else todays
+        scope = _scope(wanted.class_name, text, todays, on_card)
+        if wanted.class_name and not wanted.exceptions:
+            scope = {wanted.class_name}
         students = _students(conn, teacher_id, scope)
         by_class: dict[str, _Entry] = {}
-        if wanted.class_name or not wanted.exceptions:
+        if len(scope) == 1 or not wanted.exceptions:
             for name in sorted(scope):
                 by_class[name] = _Entry(name, wanted.periods, wanted.others)
         for j, said in enumerate(wanted.exceptions):
@@ -477,7 +496,10 @@ def _propose(
         return NeedsChoice([question], resume)
 
     text = f"{base.utterance}\n{utterance}" if base else utterance
-    entries, questions, dropped = _resolve(conn, teacher_id, taught, classes, utterance, answers)
+    on_card = {block.class_name for block in base.lessons} if base else set()
+    entries, questions, dropped = _resolve(
+        conn, teacher_id, taught, classes, utterance, answers, on_card
+    )
     if questions:
         return NeedsChoice(questions, resume)
     if not entries:

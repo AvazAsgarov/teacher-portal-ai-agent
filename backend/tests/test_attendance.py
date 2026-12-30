@@ -389,6 +389,38 @@ def test_surname_missing_from_the_sentence_asks(conn: sqlite3.Connection) -> Non
     choice(outcome(conn, T, TUE, [ca("7A", ["Aysu Vəliyeva"])], "Aysu yoxdur"))
 
 
+def second_leyla(conn: sqlite3.Connection) -> None:
+    conn.execute("update students set first_name = 'Leyla' where first_name = 'Tunar'")
+    conn.commit()
+
+
+def test_class_the_teacher_did_not_say_asks(conn: sqlite3.Connection) -> None:
+    second_leyla(conn)
+    for said in ("Leyla yoxdur", "7 baxışda Leyla yoxdur"):
+        [question] = choice(outcome(conn, T, TUE, [ca("7B", ["Leyla"])], said)).questions
+        assert [o.label for o in question.options] == [
+            "Leyla Məmmədov (7A)",
+            "Leyla Qasımova (7B)",
+            "Heç biri",
+        ]
+
+
+def test_class_in_the_sentence_is_enough(conn: sqlite3.Connection) -> None:
+    second_leyla(conn)
+    for said in ("7B-də Leyla yoxdur", "7 b sinfində Leyla yoxdur", "7bdən Leyla yoxdur"):
+        card = propose(conn, T, TUE, [ca("7B", ["Leyla"])], said).card
+        assert {b.class_name for b in card.lessons} == {"7B"}
+
+
+def test_class_on_the_open_card_is_enough_unless_two_fit(conn: sqlite3.Connection) -> None:
+    second_leyla(conn)
+    said, wanted = "yox, Leyla gecikib", [late("7B", "Leyla")]
+    one = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"])]))
+    assert new_status(propose(conn, T, TUE, wanted, said, base=one).card, "Leyla", 1) == "late"
+    two = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad"]), ca("7A", ["Elçin"])]))
+    choice(outcome(conn, T, TUE, wanted, said, base=two))
+
+
 def test_all_unclear_names_asked_together(conn: sqlite3.Connection) -> None:
     wanted = [ca("7B", ["Nihat"]), ca("7A", ["Aysu"])]
     asked = choice(outcome(conn, T, TUE, wanted))
