@@ -3,13 +3,14 @@
 import re
 import sqlite3
 from datetime import date, timedelta
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 
 from app import clock, config, deps, errors, portal, proposals, substitution
-from app.contracts import Status
+from app.contracts import Kind, Status
+from app.routes.proposals import Applied
 
 router = APIRouter()
 
@@ -187,38 +188,60 @@ def scores(name: str, conn: Conn, teacher_id: TeacherId) -> ClassScores:
     return ClassScores(class_name=name, assessments=sheets)
 
 
+class JournalChange(BaseModel):
+    name: str
+    before: str | None
+    after: str | None
+
+
+class JournalEntry(BaseModel):
+    id: int
+    kind: Kind
+    title: str
+    utterance: str | None
+    changes: list[JournalChange]
+    created_at: AwareDatetime
+    undone_at: AwareDatetime | None
+    can_undo: bool
+
+
 @router.get("/journal")
-def journal(conn: Conn, teacher_id: TeacherId) -> list[dict[str, Any]]:
-    return portal.journal(conn, teacher_id)
+def journal(conn: Conn, teacher_id: TeacherId) -> list[JournalEntry]:
+    return [JournalEntry.model_validate(entry) for entry in portal.journal(conn, teacher_id)]
 
 
-class ManualSubstitution(BaseModel):
-    date: str
-    periods: list[int] | None = None
+class SubstitutionRequest(BaseModel):
+    id: int
+    date: date
+    class_name: str
+    period: int
     reason: str
+    status: str
 
 
 @router.get("/substitutions")
-def substitutions(conn: Conn, teacher_id: TeacherId) -> list[dict[str, Any]]:
-    return substitution.requests(conn, teacher_id)
+def substitutions(conn: Conn, teacher_id: TeacherId) -> list[SubstitutionRequest]:
+    found = substitution.requests(conn, teacher_id)
+    return [SubstitutionRequest.model_validate(row) for row in found]
+
+
+class ManualSubstitution(BaseModel):
+    date: date
+    periods: list[int] | None = None  # none means every lesson of the day
+    reason: str
 
 
 @router.post("/manual/substitutions")
-def manual_substitution(
-    body: ManualSubstitution, conn: Conn, teacher_id: TeacherId
-) -> dict[str, Any]:
+def manual_substitution(body: ManualSubstitution, conn: Conn, teacher_id: TeacherId) -> Applied:
     """The form is its own approval: it creates a proposal and confirms it."""
-    day = _day(body.date)
     if not body.reason.strip():
         raise HTTPException(422, {"code": "no_reason", "message": "Səbəbi yazın."})
-    outcome = substitution.propose(
-        conn, teacher_id, day, body.periods, body.reason, "Əvəzetmə forması"
-    )
-    if not isinstance(outcome, proposals.Ready):
-        assert isinstance(outcome, proposals.Refused)
-        raise HTTPException(422, {"code": outcome.code, "message": outcome.message})
-    try:
-        return proposals.confirm(conn, teacher_id, outcome.card.proposal_id, None)
-    except proposals.ProposalError as error:
-        status = 422 if isinstance(error, proposals.InvalidEdits) else 409
-        raise HTTPException(status, {"code": error.code, "message": str(error)}) from error
+    with proposals.transaction(conn):
+        outcome = substitution.propose(
+            conn, teacher_id, body.date, body.periods, body.reason, "Əvəzetmə forması"
+        )
+        if not isinstance(outcome, proposals.Ready):
+            assert isinstance(outcome, proposals.Refused)
+            raise HTTPException(422, {"code": outcome.code, "message": outcome.message})
+        saved = proposals.confirm(conn, teacher_id, outcome.card.proposal_id, None)
+    return Applied.model_validate(saved)

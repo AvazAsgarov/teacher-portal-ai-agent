@@ -607,12 +607,12 @@ def test_http_manual_attendance(client: TestClient, tmp_db: str) -> None:
         "date": TUE.isoformat(),
         "class_name": "7B",
         "periods": [1],
-        "statuses": [{"student_id": 16, "status": "absent"}],
+        "rows": [{"student_id": 16, "status": "absent"}],
     }
     assert client.post("/api/manual/attendance", json=body).status_code == 200
     conn = connect(tmp_db)
     assert rows(conn, "attendance", TUE) == 16 and rows(conn, "journal") == 1
-    foreign = {**body, "statuses": [{"student_id": 1, "status": "absent"}]}
+    foreign = {**body, "rows": [{"student_id": 1, "status": "absent"}]}
     assert client.post("/api/manual/attendance", json=foreign).status_code == 403
     assert (
         client.post("/api/manual/attendance", json={**body, "class_name": "7C"}).status_code == 403
