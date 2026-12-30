@@ -200,3 +200,17 @@ def test_a_cell_far_below_does_not_hang_the_reader(row: bytes) -> None:
     far = b'<row r="' + row + b'"><c r="XFD' + row + b'"><v>1</v></c></row></sheetData>'
     with pytest.raises(BadFile):
         sheets.read_table(rezip(data, {xml_name: xml.replace(b"</sheetData>", far)}))
+
+
+@pytest.mark.parametrize(
+    ("number_format", "value", "score"),
+    [('0"%"', 87, 87.0), (r"0\%", 87, 87.0), ('0.00" %"', 87, 87.0), ("0.0%", 0.87, 87.0)],
+)
+def test_only_a_real_percent_format_multiplies(
+    number_format: str, value: float, score: float
+) -> None:
+    workbook = Workbook()
+    workbook.active.append(["Ad Bir", value])
+    workbook.active["B1"].number_format = number_format
+    (row,) = read_rows(saved(workbook), columns())
+    assert (row.score, row.problem) == (score, None)

@@ -25,6 +25,8 @@ _SHEET_ROWS = 1_048_576  # the most an Excel sheet can have
 _MAX_VISITED = 5_000_000  # cells walked through, empty ones included
 _MAX_TEXT = 100  # characters of one cell shown to the model
 _ABSENT = {"", "-", "–", "—", "q/b", "qb", "q.b", "q.b."}
+# Parts of a number format that are shown as they are: "text", \x, _x and *x.
+_LITERAL = re.compile(r'"[^"]*"|[\\_*].')
 _NUMBER = re.compile(r"-?\d+([.,]\d+)?")
 
 _DAMAGED = "Fayl oxunmadı: o, Excel (.xlsx) faylı deyil və ya zədələnib."
@@ -111,7 +113,7 @@ def _read_cells(formulas: Any, values: Any) -> dict[tuple[int, int], Cell]:
             cells[row, column] = Cell(
                 value=stored.value,
                 formula=source.data_type == "f" and stored.value is None,
-                percent="%" in str(stored.number_format),
+                percent="%" in _LITERAL.sub("", str(stored.number_format)),
             )
     return cells
 
