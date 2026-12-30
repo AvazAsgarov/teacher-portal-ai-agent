@@ -36,6 +36,7 @@ _WEEKDAYS = (
 _NONE = Option(value="none", label="Heç biri")
 _DATE_QUESTION = "date"
 # "qalanları", "hamı", "digərləri", "başqa", "hər kəs", as names.normalize writes them.
+_PHRASE_BREAK = re.compile(r"[.,;:!?\"()«»“”—–\n]+")  # a name does not run across these
 _THE_REST = re.compile(r"(?<!\w)(?:qalan|hami|diger|basqa|her kes)")
 
 
@@ -104,13 +105,30 @@ def _row_id(lesson_id: int, student_id: int) -> str:
 # --- From names to pupils ---------------------------------------------------------------
 
 
+def _spoken(name: str, text: str) -> bool:
+    """Whether the sentence has `name` as whole words side by side, case endings allowed."""
+    wanted = [Student(0, "", name, "")]  # only the name is matched
+    length = len(name.replace("-", " ").split())
+    for phrase in _PHRASE_BREAK.split(text):
+        words = phrase.replace("-", " ").split()
+        for i in range(len(words) - length + 1):
+            if names.match(" ".join(words[i : i + length]), wanted).kind == "exact":
+                return True
+    return False
+
+
+def _full_name_spoken(student: Student, text: str) -> bool:
+    first, last = student.first_name, student.last_name
+    return _spoken(f"{first} {last}", text) or _spoken(f"{last} {first}", text)
+
+
 def _find(said: str, text: str, students: list[Student]) -> names.Match:
     """Match a name against the class, but never trust more than the sentence says."""
     found = names.match(said, students)
     if found.kind == "exact":
         # A surname the teacher did not say is a guess between two pupils.
         pupil = found.students[0]
-        if names.normalize(pupil.last_name) not in names.normalize(text):
+        if not _full_name_spoken(pupil, text):
             found = names.match(pupil.first_name, students)
     if found.kind == "none":
         raise _Refusal("unknown_name", f"{said} adlı şagird tapılmadı.")
@@ -372,7 +390,7 @@ def _missing(text: str, students: list[Student], shown: set[int]) -> list[str]:
             continue
         if names.normalize(s.first_name) not in shown_names:
             found.append(s.first_name)
-        elif names.normalize(s.last_name) in names.normalize(text):
+        elif _full_name_spoken(s, text):
             found.append(_full_name(s))
     return found
 

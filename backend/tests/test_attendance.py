@@ -660,3 +660,26 @@ def test_others_present_is_taken_from_the_sentence(conn: sqlite3.Connection, res
     wanted = entry("7B", "absent", ["Leyla"], others="present")
     card = card_of(propose(conn, T, TUE, [wanted], f"Leyla yoxdur, {rest}"))
     assert new_status(card, "Nihad", 1) == "present"
+
+
+def test_surname_must_stand_next_to_the_first_name(conn: sqlite3.Connection) -> None:
+    conn.execute("update students set last_name = 'Kərimli' where first_name = 'Elçin'")
+    conn.commit()
+    asked = choice(outcome(conn, T, TUE, [ca("7A", ["Aysu Kərimli"])], "Aysu və Elçin Kərimli"))
+    assert [q.text for q in asked.questions] == ["Aysu Kərimli dedikdə kimi nəzərdə tutursunuz?"]
+
+
+@pytest.mark.parametrize("said", ["Aysu Kərimlinin", "Kərimli Aysu", "AYSU KƏRİMLİ"])
+def test_full_name_in_any_order_or_case_is_enough(conn: sqlite3.Connection, said: str) -> None:
+    card = card_of(propose(conn, T, TUE, [ca("7A", ["Aysu Kərimli"])], f"{said} yoxdur"))
+    assert card.warnings == []
+
+
+def test_surname_of_another_pupil_gives_no_false_warning(conn: sqlite3.Connection) -> None:
+    conn.execute("update students set last_name = 'Kərimli' where first_name = 'Elçin'")
+    conn.commit()
+    said = "Aysu və Elçin Kərimli yoxdur"
+    asked = choice(outcome(conn, T, TUE, [ca("7A", ["Aysu", "Elçin Kərimli"])], said))
+    picked = asked.questions[0].options[1]
+    found = attendance.answer(conn, T, asked.resume, {asked.questions[0].id: picked.value})
+    assert isinstance(found, Ready) and card_of(found).warnings == []
