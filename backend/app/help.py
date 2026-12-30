@@ -85,6 +85,4 @@ def load() -> dict[str, Article]:
 
 def index_text() -> str:
     """One line per article for the fixed part of the model prompt."""
-    return "".join(
-        f"- {a.id}: {a.title} ({'; '.join(a.asks)})\n" for a in load().values()
-    )
+    return "".join(f"- {a.id}: {a.title} ({'; '.join(a.asks)})\n" for a in load().values())
