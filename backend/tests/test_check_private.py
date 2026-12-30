@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -129,3 +130,40 @@ def test_missing_list_is_reported(repo, tmp_path):
 def test_empty_key_settings_pass(repo, words):
     plant(repo, "LLM_API_KEY=\nELEVENLABS_API_KEY=\nkey = os.getenv('LLM_API_KEY', '')\n")
     assert check(repo, words).returncode == 0
+
+
+def workbook(repo, shared_strings, sheet_name="Sheet1"):
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    with zipfile.ZipFile(repo / "scores.xlsx", "w", zipfile.ZIP_DEFLATED) as book:
+        book.writestr("xl/sharedStrings.xml", f'<sst xmlns="{ns}">{shared_strings}</sst>')
+        book.writestr(
+            "xl/workbook.xml",
+            f'<workbook xmlns="{ns}"><sheets><sheet name="{sheet_name}"/></sheets></workbook>',
+        )
+    git(repo, "add", ".")
+
+
+@pytest.mark.parametrize(
+    "strings, sheet",
+    [
+        ("<si><t>Zorbiqil Quux</t></si>", "Sheet1"),
+        ("<si><r><t>Zorb</t></r><r><t>iqil</t></r></si>", "Sheet1"),  # split by formatting
+        ("<si><t>ok</t></si>", "Zorbiqil"),
+    ],
+)
+def test_word_inside_an_xlsx_file_fails(repo, words, strings, sheet):
+    workbook(repo, strings, sheet)
+    result = check(repo, words)
+    assert result.returncode == 1 and "scores.xlsx" in result.stdout
+    assert "orbiq" not in result.stdout.lower()
+
+
+def test_clean_xlsx_passes(repo, words):
+    workbook(repo, "<si><t>Nihad</t></si><si><t>Leyla</t></si>")
+    result = check(repo, words)
+    assert result.returncode == 0, result.stdout
+
+
+def test_unreadable_xlsx_fails(repo, words):
+    plant(repo, "not a zip", name="broken.xlsx")
+    assert check(repo, words).returncode == 1

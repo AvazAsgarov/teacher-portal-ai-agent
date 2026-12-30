@@ -137,16 +137,30 @@ def _fill(conn: sqlite3.Connection) -> None:
     )
 
 
+def _last_proposal_id(conn: sqlite3.Connection) -> int:
+    if not conn.execute("select 1 from sqlite_master where name = 'sqlite_sequence'").fetchone():
+        return 0
+    row = conn.execute("select seq from sqlite_sequence where name = 'proposals'").fetchone()
+    return row[0] if row else 0
+
+
 def reset(conn: sqlite3.Connection) -> None:
-    """Recreate the school data in one transaction. The request log is kept."""
+    """Recreate the school data in one transaction.
+
+    The request log is kept, and proposal ids carry on, so that a card left open in an old
+    browser tab can never approve a different proposal.
+    """
     with conn:
         conn.execute("begin")
+        last_id = _last_proposal_id(conn)
         for table in reversed(db.SCHEMA):
             if table not in db.LOG_TABLES:
                 conn.execute(f"drop table if exists {table}")
         for table, columns in db.SCHEMA.items():
             conn.execute(f"create table if not exists {table} ({columns})")
         _fill(conn)
+        if last_id:
+            _insert(conn, "sqlite_sequence", name="proposals", seq=last_id)
 
 
 def main() -> None:

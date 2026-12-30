@@ -2,7 +2,7 @@ import sqlite3
 from datetime import date
 
 import pytest
-from conftest import CLASS_7A, CLASS_7B, TUE, T, dump, rows
+from conftest import CLASS_7A, CLASS_7B, TUE, T, ca, dump, rows
 
 from app import clock, db, seed
 
@@ -142,3 +142,27 @@ def test_seed_command_writes_the_configured_database(tmp_path, monkeypatch, caps
 
 def test_demo_date_is_tuesday():
     assert clock.today() == date(2027, 2, 2) and clock.today().isoweekday() == 2
+
+
+def test_proposal_ids_do_not_restart_after_a_reset(conn):
+    def propose():
+        return conn.execute(
+            "insert into proposals (teacher_id, kind, payload, card, snapshot, status, created_at)"
+            " values (?, 'scores', '{}', '{}', '{}', 'open', '')",
+            (T,),
+        ).lastrowid
+
+    first = propose()
+    conn.commit()
+    seed.reset(conn)
+    seed.reset(conn)
+    assert propose() > first
+
+
+def test_attendance_request_helper():
+    assert ca("7A", ["Aysu"], [3]) == {
+        "class_name": "7A",
+        "periods": [3],
+        "others": "unspecified",
+        "exceptions": [{"name": "Aysu", "status": "absent", "note": None}],
+    }
