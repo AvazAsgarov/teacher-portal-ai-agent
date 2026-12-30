@@ -79,10 +79,11 @@ def propose(
     conversation_id: str | None = None,
     run_id: int | None = None,
 ) -> Outcome:
-    """A card for the day's lessons, or why there is none. `periods` None is the whole day.
+    """A card for the day's lessons, or why there is none.
 
-    `base` is the open card being corrected: it lends its reason and, on the same day, its
-    lessons and unticked rows.
+    Without `base`, `periods` None is the whole day. `base` is the open card being corrected: it
+    lends its reason and, on the same day with `periods` None, its lessons and unticked rows.
+    So a correction asks for the whole day by naming all its periods. A named lesson is ticked.
     """
     if day <= clock.today():
         return Refused("past_date", "Əvəzetmə sorğusu yalnız gələcək gün üçün göndərilir.")
@@ -96,10 +97,9 @@ def propose(
         unticked: set[int] = set()
         if base is not None and _is_open(conn, teacher_id, base):
             reason = reason or base.reason
-            if base.date == day:
+            if base.date == day and periods is None:
                 unticked = {r.lesson_id for r in base.rows if not r.selected and not r.exists}
-                if periods is None:
-                    periods = [r.period for r in base.rows]
+                periods = [r.period for r in base.rows]
         if periods == []:
             return Refused("no_lesson", "Heç bir dərs seçilməyib.")
         if periods is not None:

@@ -156,3 +156,16 @@ def test_routes(client: TestClient) -> None:
     assert (again.status_code, again.json()["detail"]["code"]) == (422, "already_requested")
     empty = client.post("/api/manual/substitutions", json=body | {"periods": [2], "reason": " "})
     assert empty.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("first", "named"),
+    [(None, [1, 2]), ([2], [1, 2, 3, 4])],
+)
+def test_named_periods_are_all_ticked_in_a_correction(
+    conn: sqlite3.Connection, first: list[int] | None, named: list[int]
+) -> None:
+    base = card(conn, periods=first, conversation_id="a")
+    base.rows[0].selected = False
+    again = card(conn, periods=named, base=base, conversation_id="a")
+    assert [r.period for r in again.rows if r.selected] == named
