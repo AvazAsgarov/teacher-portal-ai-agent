@@ -48,15 +48,18 @@ scores_card = c.ScoresCard(
     class_name="7B",
     assessment="KSQ-2",
     utterance="Balları köçür",
+    warnings=[],
     rows=[
         c.ScoreRow(
             row_id="r1",
             file_name="Nihat",
+            raw_score="105",
             student_id=None,
             name="Nihat",
             score=105,
             old=None,
             note="",
+            old_note=None,
             problem="misspelled",
             suggestions=[option],
         )
