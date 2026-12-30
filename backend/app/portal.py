@@ -4,11 +4,14 @@ import json
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 _FOREIGN_CLASS = "Bu sinif sizin sinifləriniz arasında deyil."
 _NO_ASSESSMENT = "Qiymətləndirmə tapılmadı."
+# Start of each period. Replace with `bells.PERIODS` once app/bells.py is merged.
+_BELLS = ("08:40", "09:25", "10:15", "11:00", "11:45", "12:30", "13:15")
+_LESSON = timedelta(minutes=40)
 
 
 class NotAllowed(Exception):
@@ -76,6 +79,43 @@ def week_timetable(conn: sqlite3.Connection, teacher_id: int, day: date) -> list
         for offset in range(5)
         for lesson in timetable(conn, teacher_id, monday + timedelta(days=offset))
     ]
+
+
+def bell(period: int) -> tuple[str, str]:
+    """When a lesson of that period starts and ends, as "08:40"."""
+    start = datetime.combine(date.min, time.fromisoformat(_BELLS[period - 1]))
+    return _BELLS[period - 1], f"{start + _LESSON:%H:%M}"
+
+
+def teacher_name(conn: sqlite3.Connection, teacher_id: int) -> str:
+    row = conn.execute("select name from teachers where id = ?", (teacher_id,)).fetchone()
+    name: str = row["name"]
+    return name
+
+
+def class_names(conn: sqlite3.Connection, teacher_id: int) -> list[str]:
+    found = conn.execute(
+        "select name from classes where teacher_id = ? order by name", (teacher_id,)
+    )
+    return [row["name"] for row in found]
+
+
+def assessments(conn: sqlite3.Connection, teacher_id: int, class_name: str) -> list[sqlite3.Row]:
+    """The class's assessments (id, title), oldest first."""
+    class_id = class_for(conn, teacher_id, class_name)["id"]
+    return conn.execute(
+        "select id, title from assessments where class_id = ? order by date, id", (class_id,)
+    ).fetchall()
+
+
+def saved_lessons(conn: sqlite3.Connection, teacher_id: int, day: date) -> set[int]:
+    """The teacher's lessons of that day which have saved attendance."""
+    found = conn.execute(
+        "select distinct a.lesson_id from attendance a join lessons l on l.id = a.lesson_id"
+        " join classes c on c.id = l.class_id where c.teacher_id = ? and a.date = ?",
+        (teacher_id, day.isoformat()),
+    )
+    return {row["lesson_id"] for row in found}
 
 
 def pupils(conn: sqlite3.Connection, teacher_id: int, class_name: str) -> list[sqlite3.Row]:
