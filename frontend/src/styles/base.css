@@ -40,6 +40,7 @@ h1, h2, h3, h4 { font-weight: 600; text-wrap: balance; }
 :focus-visible { outline: 2.5px solid var(--blue); outline-offset: 3px; }
 main:focus { outline: none; }
 .app { overflow-x: clip; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .muted { color: var(--ink-3); }
 .error-text { color: var(--garnet); font-weight: 550; }
 .skip { position: absolute; left: 16px; top: -60px; z-index: 50; padding: 10px 16px; background: var(--white); border-radius: var(--r-s); }
@@ -59,18 +60,21 @@ main:focus { outline: none; }
 .topbar { position: sticky; top: 0; z-index: 20; height: 72px; padding: 0 32px; display: flex; align-items: center; gap: 36px; }
 .app:not([data-place=home]) .topbar::before { content: ''; position: absolute; inset: 0 0 -20px; z-index: -1; background: rgb(244 246 250 / .72);
   backdrop-filter: blur(18px) saturate(1.3); mask-image: linear-gradient(#000 72%, transparent); }
-.brand { display: flex; align-items: center; gap: 11px; color: var(--ink); text-decoration: none; font-weight: 650; font-size: 1.125rem; letter-spacing: -.015em; }
-.topbar nav { display: flex; gap: 4px; }
+.topbar nav { display: flex; align-items: center; gap: 4px; }
 .topbar nav a { padding: 8px 13px; border-radius: 99px; color: var(--ink-2); text-decoration: none; font-weight: 520; font-size: .9375rem; transition: background .18s, color .18s; }
 .topbar nav a:hover { color: var(--ink); background: rgb(255 255 255 / .6); }
+.topbar nav .agent-link { margin-right: 14px; font-weight: 700; font-size: 1.0625rem; letter-spacing: -.012em; color: var(--ink); }
 .topbar nav a.active { color: var(--ink); background: var(--white); box-shadow: var(--lift-1); }
 .top-end { margin-left: auto; display: flex; align-items: center; gap: 18px; font-size: .9375rem; color: var(--ink-2); white-space: nowrap; }
 
-/* The mark */
-.mark { display: inline-grid; flex: none; border-radius: 30%; background: var(--lacquer); box-shadow: inset 0 1px 0 rgb(255 255 255 / .42), inset 0 -1px 1px rgb(0 0 0 / .25), 0 6px 12px -5px rgb(24 37 106 / .55); }
-.mark path { fill: none; stroke: #fff; stroke-width: 2.7; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100; }
-.mark.working path { animation: write 1.9s cubic-bezier(.6, .1, .3, 1) infinite; }
-@keyframes write { 0% { stroke-dashoffset: 100; } 62%, 78% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -100; } }
+/* The agent's drop: a lens on the silk, so it lives and works exactly as the cloth does. */
+.drop { flex: none; position: relative; display: block; width: 66px; height: 66px; overflow: hidden; border-radius: 56% 44% 52% 48% / 46% 55% 45% 54%; background: radial-gradient(circle at 35% 28%, #fff, #b9c8f2 55%, #7f95dd);
+  box-shadow: 0 18px 28px -12px rgb(52 74 160 / .55), 0 2px 5px rgb(52 74 160 / .22); animation: sway 7s ease-in-out infinite alternate; }
+.drop canvas { width: 100%; height: 100%; display: block; filter: grayscale(1) contrast(2.6) brightness(1.02); }
+.drop::before { content: ''; position: absolute; inset: 0; mix-blend-mode: multiply; background: linear-gradient(150deg, #cfdcfb 8%, #7f98ea 42%, #3f5bd0 66%, #f2bd8d 104%); }
+.drop::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 5px 7px 12px rgb(255 255 255 / .85), inset -7px -10px 18px rgb(39 66 184 / .42); }
+@keyframes sway { 50% { border-radius: 46% 54% 45% 55% / 55% 46% 54% 45%; } to { border-radius: 53% 47% 56% 44% / 44% 52% 48% 56%; } }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #e2a052; }
 .tick { flex: none; vertical-align: -.2em; }
 .tick path { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100; animation: tick .45s .08s var(--out) backwards; }
 @keyframes tick { from { stroke-dashoffset: 100; } }
@@ -105,6 +109,7 @@ select.field option:disabled { display: none; }
 .field.score { width: 68px; text-align: center; font-weight: 600; padding: 6px; }
 .field.score:read-only { background: none; box-shadow: none; }
 .field.plain { box-shadow: none; background: transparent; }
+.field.plain:placeholder-shown { background: linear-gradient(#d5dcea, #d5dcea) 14px 50% / 14px 1.5px no-repeat; }
 .field.plain:hover, .field.plain:not(:placeholder-shown) { background: #f4f6fb; }
 .field.plain:focus { background: #fff; box-shadow: inset 0 0 0 2px var(--blue); }
 
@@ -112,6 +117,7 @@ select.field option:disabled { display: none; }
 .tabs a, .stepper button { min-height: 38px; padding: 0 16px; display: grid; place-items: center; border-radius: 10px; color: var(--ink-2); text-decoration: none; font-weight: 560; font-size: .9375rem; transition: background .18s, color .18s; }
 .tabs a:hover, .stepper button:hover { color: var(--ink); background: rgb(255 255 255 / .5); }
 .tabs a[aria-current=page] { color: var(--ink); background: var(--white); box-shadow: var(--lift-1); }
+.tabs.classes a { min-height: 46px; padding: 0 20px; font-size: 1.5rem; letter-spacing: -.035em; font-weight: 580; }
 .segmented label { position: relative; cursor: pointer; }
 .segmented input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: inherit; }
 .segmented span { display: grid; place-items: center; min-height: 36px; padding: 0 13px; border-radius: 10px; color: var(--ink-3); font-weight: 520; font-size: .9375rem; transition: background .16s, color .16s; }
@@ -170,6 +176,12 @@ input[type=checkbox]:checked::after { scale: 1; }
 .help-ring.flip span { left: auto; right: 0; }
 @keyframes ring { from { scale: 1.35; opacity: 0; } }
 
+::view-transition-group(sentence) { animation-duration: .6s; animation-timing-function: cubic-bezier(.3, 0, .1, 1); z-index: 2; }
+/* One text leaves before the other arrives: two half-faded sentences cannot be read. */
+::view-transition-old(sentence) { height: auto; animation: vanish .16s both; }
+::view-transition-new(sentence) { height: auto; animation: arrive-text .34s .2s both; }
+@keyframes vanish { to { opacity: 0; } }
+@keyframes arrive-text { from { opacity: 0; } }
 ::view-transition-group(command) { animation-duration: .6s; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .35s; }
 
@@ -183,6 +195,5 @@ input[type=checkbox]:checked::after { scale: 1; }
   .topbar nav { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; width: 100vw; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
-  .mark.working path { animation: none; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
 }

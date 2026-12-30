@@ -22,14 +22,18 @@ export type Item =
   | { type: 'error'; text: string }
   | CardItem
 export interface Turn {
-  id: number; text: string; file?: string; steps: { label: string; at: number }[]; items: Item[]
-  running: boolean; started: number; ended?: number; stopped?: boolean
+  id: number; text: string; file?: string; steps: string[]; items: Item[]
+  running: boolean; stopped?: boolean
+  /** This turn is the answer to a question, not a new sentence. */
+  picked?: boolean
 }
 export interface Attached { id: string; name: string; rows: number }
 
 interface Agent {
   session?: Session; sessionError?: string; retrySession: () => void
   today?: Timetable
+  /** First and last names in the teacher's own classes. */
+  names: string[]
   turns: Turn[]; busy: boolean
   queued: boolean; draft: string; setDraft: (v: string) => void
   file: Attached | null; attach: (f: File) => Promise<void>; detach: () => void; uploading: string | null; fileError: string; clearFileError: () => void
@@ -45,20 +49,31 @@ const Context = createContext<Agent | null>(null)
 export const useAgent = () => useContext(Context)!
 
 /** Animates the field between its two places where the browser can. */
-export function moveView(change: () => void) {
+export function moveView(change: () => void): Promise<void> | void {
   if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return change()
-  document.startViewTransition(() => flushSync(change))
+  const move = document.startViewTransition(() => flushSync(change))
+  move.ready.catch(() => {}) // skipped, for example in a hidden tab: the change itself is still made
+  return move.updateCallbackDone
 }
 
 const loadSession = () => api.session()
 const loadToday = () => api.timetable()
 
-const READABLE = 380 // ms
+const READABLE = 450 // ms
 
 export function AgentProvider({ children }: { children: ReactNode }) {
   const session = useLoad(loadSession)
   const [version, setVersion] = useState(0)
   const today = useLoad(loadToday, version)
+  const [names, setNames] = useState<string[]>([])
+  const classes = session.data?.classes
+  useEffect(() => {
+    if (!classes) return
+    // Only for lighting up names while the agent works, so a failure is not worth a word.
+    void Promise.all(classes.map((c) => api.attendance(c)))
+      .then((sheets) => setNames(sheets.flatMap((s) => s.lessons[0]?.rows.flatMap((r) => r.name.split(' ')) ?? [])))
+      .catch(() => {})
+  }, [classes])
   const [turns, setTurns] = useState<Turn[]>([])
   const [draft, setDraft] = useState('')
   const [file, setFile] = useState<Attached | null>(null)
@@ -96,24 +111,25 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       setBusy(true)
       setDraft('')
       setFile(null)
-      setTurns((ts) => [...ts, { id, text: label, file: attached?.name, steps: [], items: [], running: true, started: performance.now() }])
+      setTurns((ts) => [...ts, { id, text: label, file: attached?.name, steps: [], items: [], running: true, picked: !!body.choices }])
     }
     if (turnsRef.current.length) begin()
     else moveView(begin)
     silk.mood = 'work'
-    // A step stays long enough to be read, even when the server is faster. The times shown are the real ones.
+    // A step stays long enough to be read, even when the server is faster.
     const pace = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : READABLE
     let shown: Promise<void> = Promise.resolve()
     const onEvent = (e: AgentEvent) => {
-      const at = performance.now()
       shown = shown.then(async () => {
-        show(e, at)
+        // The first result replaces the working stage: the sentence travels to its new place.
+        const first = e.type !== 'step' && e.type !== 'done' && !turnsRef.current.find((t) => t.id === id)?.items.length
+        await (first ? moveView(() => show(e)) : show(e))
         if (e.type === 'step' && pace && !control.signal.aborted) await new Promise((r) => setTimeout(r, pace))
       })
     }
-    const show = (e: AgentEvent, at: number) => {
+    const show = (e: AgentEvent) => {
       if (control.signal.aborted) return
-      if (e.type === 'step') return patchTurn(id, (t) => ({ ...t, steps: [...t.steps, { label: e.label, at }] }))
+      if (e.type === 'step') return patchTurn(id, (t) => ({ ...t, steps: [...t.steps, e.label] }))
       if (e.type === 'done') return
       if (e.type === 'error') { giveBack(); return patchTurn(id, (t) => ({ ...t, items: [...t.items, { type: 'error', text: e.message }] })) }
       if (e.type === 'card') {
@@ -127,22 +143,19 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       patchTurn(id, (t) => ({ ...t, items: [...t.items, e] }))
     }
     let stopped = false
-    let ended = 0
     try {
       conversation.current ??= api.newConversation().then((c) => c.conversation_id)
       const conversation_id = await conversation.current.catch((e) => { conversation.current = null; throw e })
       await api.chat({ ...body, conversation_id }, onEvent, control.signal)
-      ended = performance.now()
       await shown
       stopped = control.signal.aborted
     } catch (e) {
-      ended = performance.now()
       await shown
       giveBack()
       stopped = control.signal.aborted
       if (!stopped) patchTurn(id, (t) => ({ ...t, items: [...t.items, { type: 'error', text: message(e) }] }))
     }
-    patchTurn(id, (t) => ({ ...t, running: false, stopped, ended }))
+    patchTurn(id, (t) => ({ ...t, running: false, stopped }))
     if (running.current === control) {
       running.current = null
       silk.mood = 'rest'
@@ -168,7 +181,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     const item = turnsRef.current.find((t) => t.id === turnId)?.items[index]
     if (item?.type !== 'choice' || item.answered) return
     patchTurn(turnId, (t) => ({ ...t, items: t.items.map((i, n) => (n === index && i.type === 'choice' ? { ...i, answered: values } : i)) }))
-    void run(item.questions.map((q) => q.options.find((o) => o.value === values[q.id])!.label).join(', '), { choices: values }, null)
+    void run(turnsRef.current.find((t) => t.id === turnId)!.text, { choices: values }, null)
   }, [patchTurn, run])
 
   const stop = useCallback(() => running.current?.abort(), [])
@@ -239,7 +252,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const openCards = useMemo(() => turns.flatMap((t) => t.items).filter((i): i is CardItem => i.type === 'card' && (i.status === 'open' || i.status === 'saving')), [turns])
   return (
     <Context value={{
-      session: session.data, sessionError: session.error, retrySession: session.retry, today: today.data,
+      session: session.data, sessionError: session.error, retrySession: session.retry, today: today.data, names,
       turns, busy, queued, draft, setDraft, file, attach, detach: () => setFile(null), uploading, fileError, clearFileError: () => setFileError(''),
       send, answer, stop, reset, edit, confirm, cancel, undo, version, changed, sheet, setSheet, openCards,
     }}>{children}</Context>

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, CaretDown, FileXls, Warning } from '@phosphor-icons/react'
+import { ArrowRight, FileXls, Warning } from '@phosphor-icons/react'
 import { useNavigate } from 'react-router'
-import { Mark, Tick } from '../components/Mark'
+import { Whole } from '../components/ui'
+import { Drop, Tick } from '../components/Mark'
 import { api } from '../lib/api'
-import { score, seconds } from '../lib/format'
+import { ink, score } from '../lib/format'
 import { highlight } from '../lib/highlight'
 import { message } from '../lib/hooks'
 import type { Answer, Article, Question } from '../lib/types'
@@ -29,62 +30,56 @@ export function Thread() {
 
 function TurnView({ turn }: { turn: Turn }) {
   // The server's closing words come after the card; they introduce it, so they stand above it.
-  const order = turn.items.map((_, i) => i)
-  if (turn.items.some((i) => i.type === 'card')) order.sort((a, b) => Number(turn.items[a].type === 'card') - Number(turn.items[b].type === 'card'))
+  // Only its fixed "the card is ready" adds nothing to the card itself.
+  const card = turn.items.find((i) => i.type === 'card')
+  const order = turn.items.map((_, i) => i).filter((i) => { const x = turn.items[i]; return !(card && x.type === 'text' && x.text.startsWith('Kart hazırdır')) })
+  if (card) order.sort((a, b) => Number(turn.items[a].type === 'card') - Number(turn.items[b].type === 'card'))
+  if (turn.running && !turn.items.length) return <section className="turn"><Stage turn={turn} /></section>
   return (
     <section className="turn">
-      <div className="said"><p>{turn.text}</p>{turn.file && <span className="file-chip"><FileXls weight="fill" /> <span>{turn.file}</span></span>}</div>
-      <Steps turn={turn} />
+      {/* The card and the answered question already hold these words. */}
+      {!turn.picked && !(card?.type === 'card' && card.card.utterance === turn.text) && <div className="said"><p><Whole text={turn.text} /></p>{turn.file && <span className="file-chip"><FileXls weight="fill" /> <span>{turn.file}</span></span>}</div>}
       {order.map((i) => <div className="item" key={i}><ItemView item={turn.items[i]} turn={turn} index={i} /></div>)}
       {turn.stopped && <p className="stopped">Dayandırıldı. Heç nə yadda saxlanmadı.</p>}
     </section>
   )
 }
 
+const DAYS = ['bazar ertəsi', 'çərşənbə axşamı', 'çərşənbə', 'cümə axşamı', 'cümə', 'sabah', 'bu gün']
+
+/** The agent at work: the teacher's sentence, large, with the words lighting up as they are recognised. */
+function Stage({ turn }: { turn: Turn }) {
+  const { session, names } = useAgent()
+  const first = [...(session?.classes ?? []), ...DAYS]
+  const then = [...names, ...(turn.text.match(/[KB]SQ-?\s?\d+/gi) ?? []), 'bütün dərslərim']
+  const isFirst = new Set(ink(turn.text, first).filter((p) => p.inked).map((p) => p.text))
+  let word = 0
+  return (
+    <div className="stage">
+      <blockquote>
+        {ink(turn.text, [...first, ...then]).map((p, i) => {
+          if (!p.inked) return p.text
+          const lit = isFirst.has(p.text) || turn.steps.length > 0
+          return <mark key={i} data-lit={lit} style={{ transitionDelay: `${250 + word++ * 90}ms` }}>{p.text}</mark>
+        })}
+      </blockquote>
+      {turn.file && <span className="file-chip"><FileXls weight="fill" /> <span>{turn.file}</span></span>}
+      <Steps turn={turn} />
+    </div>
+  )
+}
+
+/** Only the present step is shown; the whole list is kept in the history. */
 function Steps({ turn }: { turn: Turn }) {
-  const [open, setOpen] = useState(false)
   const [slow, setSlow] = useState(false)
   useEffect(() => {
-    if (!turn.running) return
     const timer = setTimeout(() => setSlow(true), 8000)
     return () => clearTimeout(timer)
-  }, [turn.running])
-  const list = (
-    <ol className="steps">
-      {turn.steps.map((s, i) => {
-        const now = turn.running && i === turn.steps.length - 1
-        const next = turn.steps[i + 1]?.at ?? turn.ended
-        return (
-          <li key={i} data-now={now || undefined}>
-            <span className="bead">{now ? null : <Tick size={13} />}</span>
-            {s.label}
-            {!turn.running && next !== undefined && <small>{seconds(next - s.at)} san</small>}
-          </li>
-        )
-      })}
-    </ol>
-  )
-  if (turn.running) {
-    return (
-      <div className="work" data-running>
-        <Mark working />
-        <div>
-          {turn.steps.length ? list : <p className="thinking">Tapşırığı oxuyuram</p>}
-          {slow && <p className="slow">Adi haldan uzun çəkir. Gözləyə və ya dayandıra bilərsiniz.</p>}
-        </div>
-      </div>
-    )
-  }
-  if (!turn.steps.length) return null
+  }, [])
   return (
     <div className="work">
-      <Mark />
-      <div>
-        <button className="steps-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          Addımlar: {turn.steps.length}<span>{seconds(turn.ended! - turn.started)} san</span><CaretDown weight="bold" />
-        </button>
-        {open && list}
-      </div>
+      <Drop />
+      <p key={turn.steps.length} role="status">{slow ? 'Adi haldan uzun çəkir' : turn.steps.at(-1) ?? 'Tapşırıq oxunur'}</p>
     </div>
   )
 }
@@ -108,7 +103,7 @@ function ErrorView({ text }: { text: string }) {
   return (
     <div className="notice bad" role="alert">
       <Warning weight="fill" />
-      <div><p>{text}</p>{draft && <p className="muted">Yazdığınız cümlə aşağıdakı xanada qalır.</p>}</div>
+      <div><p>{text}</p></div>
       {draft && <button className="button" disabled={busy} onClick={() => send()}>Yenidən göndər</button>}
     </div>
   )
@@ -124,7 +119,7 @@ function AnswerView({ text, columns, rows, source }: Answer) {
           <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} data-number={typeof c === 'number' || undefined}>{typeof c === 'number' ? score(c) : c ?? '–'}</td>)}</tr>)}</tbody>
         </table>
       )}
-      {source && <p className="source">Mənbə: {source}</p>}
+      {source && <p className="source">{source}</p>}
     </div>
   )
 }
@@ -159,7 +154,7 @@ function Choice({ questions, answered, turn, index }: { questions: Question[]; a
       ))}
       {!single && !answered && (
         <div className="choice-foot">
-          <span>{left ? `${left} sual cavab gözləyir` : 'Hamısı seçildi'}</span>
+          <span>{left > 0 && `${left} sual cavab gözləyir`}</span>
           <button className="button primary" disabled={left > 0 || busy} onClick={() => answer(turn, index, picked)}>Davam et</button>
         </div>
       )}
@@ -185,8 +180,7 @@ function Guide({ id }: { id: string }) {
     document.querySelector<HTMLTextAreaElement>('.command textarea')?.focus()
   }
   return (
-    <article className="guide">
-      <h3>{title}</h3>
+    <article className="guide" aria-label={title}>
       <ol>{steps.map((s) => <li key={s}>{s}</li>)}</ol>
       <footer>
         <button className="button primary" onClick={show}>Mənə göstər <ArrowRight weight="bold" /></button>

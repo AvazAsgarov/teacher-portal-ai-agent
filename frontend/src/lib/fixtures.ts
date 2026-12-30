@@ -289,7 +289,7 @@ async function reply(text: string, fileId: string | undefined, emit: Emit) {
 }
 
 export const fixtures: Api = {
-  session: async () => { await gate(); return { teacher: { name: 'Rəna Məlikova' }, today: TODAY, classes: ['7A', '7B'], mode: 'live', speech: mode !== 'no-speech' } },
+  session: async () => { await gate(); return { teacher: { name: 'Əvəz Əsgərov', address: 'Əvəz müəllim' }, today: TODAY, classes: ['7A', '7B'], mode: 'live', speech: mode !== 'no-speech' } },
   timetable: async (week) => {
     await gate()
     const start = monday(week ?? TODAY)

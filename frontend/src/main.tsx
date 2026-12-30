@@ -19,7 +19,7 @@ import { Substitutions } from './pages/Substitutions'
 import { TimetablePage } from './pages/Timetable'
 
 const Page = () => <div className="page"><Outlet /></div>
-const Lost = () => <Empty title="Belə səhifə yoxdur"><Link to="/">Köməkçiyə qayıdın</Link></Empty>
+const Lost = () => <Empty title="Belə səhifə yoxdur"><Link to="/">Əsas səhifə</Link></Empty>
 const router = createBrowserRouter([{
   element: <AgentProvider><Shell /></AgentProvider>,
   children: [

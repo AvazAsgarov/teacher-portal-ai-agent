@@ -1,5 +1,5 @@
 import { StatusPicker } from '../components/ui'
-import { BELLS, day, ordinal, STATUS_LABEL } from '../lib/format'
+import { day, ordinal, STATUS_LABEL } from '../lib/format'
 import type { AttendanceCard as Card, AttendanceEdits, AttendanceRow, Status } from '../lib/types'
 import { CardShell } from './CardShell'
 import { useAgent, type CardItem, type Draft } from './state'
@@ -32,13 +32,11 @@ export function AttendanceCard({ item, card }: { item: CardItem; card: Card }) {
     for (const l of chosen) for (const r of l.rows) if (cellStatus(r, draft) !== r.new) statuses[r.row_id] = cellStatus(r, draft)
     confirm(id, { selected_lessons: selected, statuses })
   }
-  const pupils = (s: Status) => new Set(chosen.flatMap((l) => l.rows.filter((r) => cellStatus(r, draft) === s).map((r) => r.student_id))).size
-  const totals = ([['absent', 'yoxdur'], ['late', 'gecikib'], ['excused', 'üzrlüdür']] as const).filter(([s]) => pupils(s)).map(([s, w]) => `${pupils(s)} şagird ${w}`)
 
   return (
-    <CardShell item={item} title="Davamiyyət" when={`${day(card.date)}, ${card.weekday}`} sentence={card.utterance}
-      inked={[...classes, ...card.lessons.flatMap((l) => l.rows.map((r) => r.name.split(' ')[0]))]} warnings={card.warnings}
-      summary={<p>{chosen.length ? totals.join(', ') || 'Hamı dərsdədir' : 'Ən azı bir dərs seçin.'}</p>}
+    <CardShell item={item} title="Davamiyyət" about={`${day(card.date)}, ${card.weekday}`} sentence={card.utterance}
+      inked={['bu gün', ...classes, ...card.lessons.flatMap((l) => l.rows.map((r) => r.name.split(' ')[0]))]} warnings={card.warnings}
+      summary={!chosen.length && <p>Ən azı bir dərs seçin.</p>}
       action={`${chosen.length} dərsi yadda saxla`} ready={chosen.length > 0} onSave={save}
       page={{ to: `/attendance/${classes[0]}`, label: 'Davamiyyət səhifəsində bax' }}>
       <div className="matrices">
@@ -54,7 +52,7 @@ export function AttendanceCard({ item, card }: { item: CardItem; card: Card }) {
                     <th scope="col" key={l.lesson_id} data-off={!selected.includes(l.lesson_id) || undefined}>
                       <label className="check">
                         <input type="checkbox" checked={selected.includes(l.lesson_id)} disabled={locked} onChange={() => toggle(l.lesson_id)} aria-label={`${name}, ${ordinal(l.period)} dərs`} />
-                        <span>{ordinal(l.period)} dərs<small>{BELLS[l.period]}</small></span>
+                        <span>{ordinal(l.period)} dərs</span>
                       </label>
                     </th>
                   ))}
@@ -88,7 +86,7 @@ export function AttendanceCard({ item, card }: { item: CardItem; card: Card }) {
                   <th scope="row">İştirak edir</th>
                   {lessons.map((l) => {
                     const count = l.present_count + l.rows.reduce((n, r) => n + Number(cellStatus(r, draft) === 'present') - Number(r.new === 'present'), 0)
-                    return <td key={l.lesson_id} data-off={!selected.includes(l.lesson_id) || undefined}><b>{count}</b> şagird{!l.started && <small className="was">dərs hələ başlamayıb</small>}</td>
+                    return <td key={l.lesson_id} data-off={!selected.includes(l.lesson_id) || undefined}><b>{count}</b>{!l.started && <small className="was">dərs hələ başlamayıb</small>}</td>
                   })}
                 </tr>
               </tfoot>

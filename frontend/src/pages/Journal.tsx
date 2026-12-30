@@ -15,9 +15,9 @@ export function Journal() {
   const firstUndo = data?.find((e) => e.can_undo && !e.undone_at)?.id
   return (
     <>
-      <PageHead title="Jurnal" sub="Təsdiq etdiyiniz hər dəyişiklik burada qalır." />
+      <PageHead title="Jurnal" />
       {error && <Failure text={error} retry={retry} stale={!!data} />}
-      {!data ? !error && <Loading rows={4} /> : !data.length ? <Empty title="Jurnal boşdur">İlk dəyişikliyi yadda saxlayanda burada görünəcək.</Empty>
+      {!data ? !error && <Loading rows={4} /> : !data.length ? <Empty title="Jurnal boşdur" />
         : <ul className="entries">{data.map((e) => <Entry key={e.id} entry={e} help={e.id === firstUndo} />)}</ul>}
     </>
   )
@@ -40,7 +40,7 @@ function Entry({ entry, help }: { entry: JournalEntry; help: boolean }) {
   return (
     <li className="panel entry" data-undone={!!entry.undone_at || undefined}>
       <header>
-        <div><h2>{entry.title}</h2><p>{dayTime(entry.created_at)}, {entry.utterance === null ? 'əl ilə' : 'köməkçi ilə'}</p></div>
+        <div><h2>{entry.title}</h2><p>{dayTime(entry.created_at)}</p></div>
         {entry.undone_at ? <span className="chip" data-status="undone">Geri qaytarılıb</span>
           : entry.can_undo && <button className="button" data-help={help ? 'journal-undo' : undefined} disabled={busy} onClick={undo}><ArrowCounterClockwise weight="bold" /> {busy ? 'Geri alınır…' : 'Geri al'}</button>}
       </header>

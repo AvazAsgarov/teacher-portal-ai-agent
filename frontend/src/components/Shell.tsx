@@ -1,12 +1,11 @@
 import { useEffect, useRef } from 'react'
-import { CaretDown, NotePencil } from '@phosphor-icons/react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import { CaretDown, ChatCircle, NotePencil } from '@phosphor-icons/react'
+import { NavLink, Outlet, useLocation } from 'react-router'
 import { Command } from '../agent/Command'
 import { useAgent } from '../agent/state'
 import { Thread } from '../agent/Thread'
 import { day } from '../lib/format'
 import { Day } from './Day'
-import { Mark } from './Mark'
 import { Silk } from './Silk'
 
 export function Shell() {
@@ -28,8 +27,8 @@ export function Shell() {
       <a className="skip" href="#main">Məzmuna keç</a>
       <Silk place={home ? (turns.length ? 'talk' : 'home') : 'page'} busy={busy} />
       <header className="topbar">
-        <Link to="/" className="brand" aria-label="Köməkçi, əsas səhifə"><Mark size={34} working={busy} /><span>Köməkçi</span></Link>
         <nav aria-label="Bölmələr">
+          <NavLink to="/" end className="agent-link">AI agent</NavLink>
           {nav.map(([to, label]) => (
             <NavLink key={to} to={to} className={pathname.split('/')[1] === to.split('/')[1] ? 'active' : ''}>{label}</NavLink>
           ))}
@@ -60,19 +59,19 @@ function Dock() {
   }, [sheet, setSheet])
   const open = sheet && turns.length > 0
   return (
-    <aside className="dock" ref={ref} data-open={open} data-help="assistant-open" aria-label="Köməkçi">
+    <aside className="dock" ref={ref} data-open={open} data-help="assistant-open" aria-label="AI agent">
       {open && (
         <div className="sheet">
           <header>
-            <button className="button quiet" onClick={reset}><NotePencil /> Yeni söhbət</button>
-            <button className="button quiet" onClick={() => setSheet(false)}>Yığ <CaretDown weight="bold" /></button>
+            <button className="tool" aria-label="Yeni söhbət" title="Yeni söhbət" onClick={reset}><NotePencil /></button>
+            <button className="tool" aria-label="Yığ" title="Yığ" onClick={() => setSheet(false)}><CaretDown weight="bold" /></button>
           </header>
           <div className="sheet-body"><Thread /></div>
         </div>
       )}
       {!open && turns.length > 0 && (
-        <button className="dock-status" data-waiting={openCards.length > 0 || undefined} onClick={() => setSheet(true)}>
-          {openCards.length ? 'Kart təsdiqinizi gözləyir' : 'Söhbəti aç'}
+        <button className="dock-status" data-waiting={openCards.length > 0 || undefined} aria-label={openCards.length ? undefined : 'Söhbəti aç'} title="Söhbəti aç" onClick={() => setSheet(true)}>
+          {openCards.length ? 'Kart təsdiqinizi gözləyir' : <ChatCircle />}
         </button>
       )}
       <Command variant="bar" />

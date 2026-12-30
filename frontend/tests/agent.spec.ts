@@ -9,23 +9,23 @@ test('A1: asks which Aysu, shows one card for four lessons, saves, undoes', asyn
   await page.getByRole('button', { name: /Aysu Vəliyeva/ }).click()
   const card = cards(page)
   await expect(card).toContainText(A1)
-  await expect(card).toContainText('Yadda saxlanmayıb')
+  await expect(card).not.toContainText('yadda saxlanıldı')
   await expect(card.getByRole('checkbox')).toHaveCount(4)
   await expect(card.getByLabel('Aysu Vəliyeva, 3-cü dərs')).toHaveValue('absent')
-  await expect(card.getByText('14 şagird')).toHaveCount(4)
+  await expect(card.locator('tfoot td')).toHaveText(['14', '14', '14', '14'])
   await expect(page.locator('header [data-saved=true]')).toHaveCount(0)
   await card.getByRole('button', { name: '4 dərsi yadda saxla' }).click()
   await expect(card).toContainText('Davamiyyət yadda saxlanıldı: 4 dərs.')
   await expect(page.locator('header [data-saved=true]')).toHaveCount(4)
   await card.getByRole('button', { name: 'Geri al' }).click()
-  await expect(card).toContainText('Geri qaytarıldı.')
+  await expect(card).toContainText('Geri qaytarıldı')
   await expect(page.locator('header [data-saved=true]')).toHaveCount(0)
 })
 
 test('the words the agent acted on are inked', async ({ page }) => {
   await open(page)
   await attendanceCard(page)
-  await expect(cards(page).locator('mark')).toHaveText(['7B-də', 'Nihad', 'Leyla', '7A-da', 'Aysu'])
+  await expect(cards(page).locator('mark')).toHaveText(['Bu gün', '7B-də', 'Nihad', 'Leyla', '7A-da', 'Aysu'])
 })
 
 test('a correction greys out the old card, and only the new one can be approved', async ({ page }) => {
@@ -34,7 +34,7 @@ test('a correction greys out the old card, and only the new one can be approved'
   await say(page, 'Yox, Leyla yalnız gecikib.')
   await expect(cards(page)).toHaveCount(2)
   await expect(cards(page).first()).toHaveAttribute('data-status', 'superseded')
-  await expect(cards(page).first()).toContainText('Bu kart yenisi ilə əvəz olunub.')
+  await expect(cards(page).first()).toContainText('Yenisi ilə əvəz olunub')
   await expect(cards(page).first().getByRole('button')).toHaveCount(0)
   const card = cards(page).last()
   await expect(card.getByLabel('Leyla Qasımova, 1-ci dərs')).toHaveValue('late')
@@ -68,11 +68,25 @@ test('saved data shows old and new values when it is corrected', async ({ page }
   await expect(cards(page).last()).toContainText('əvvəl: Yoxdur')
 })
 
-test('the closing words of the server stand above the card, not under it', async ({ page }) => {
+test('the server\'s "the card is ready" is not repeated, and the card is not left under the header', async ({ page }) => {
   await open(page)
   await attendanceCard(page)
-  const words = await page.getByText('Kart hazırdır').boundingBox(), card = await cards(page).boundingBox()
-  expect(words!.y).toBeLessThan(card!.y)
+  await expect(field(page)).toBeEnabled()
+  await expect(page.getByLabel('Dayandır')).toHaveCount(0)
+  await expect(page.getByText('Kart hazırdır')).toHaveCount(0)
+  await expect.poll(async () => (await cards(page).boundingBox())!.y).toBeGreaterThan(72)
+})
+
+test('the first example opens the microphone, the file example opens the file picker', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Davamiyyəti səslə qeyd edin' }).click()
+  await expect(page.getByRole('button', { name: 'Bitir' })).toBeVisible()
+  await page.getByRole('button', { name: 'Ləğv et' }).click()
+  const picker = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: /Bu balları 7B-nin/ }).click()
+  await (await picker).setFiles(SCORES_FILE)
+  await expect(field(page)).toHaveValue(/KSQ-2/)
+  await expect(page.locator('.file-chip')).toContainText('scores-demo.xlsx')
 })
 
 test('typing "təsdiqlə" saves nothing', async ({ page }) => {
@@ -88,9 +102,9 @@ test('cancel and a new conversation work', async ({ page }) => {
   await open(page)
   await attendanceCard(page)
   await cards(page).getByRole('button', { name: 'Ləğv et' }).click()
-  await expect(cards(page)).toContainText('Ləğv edildi. Heç nə yadda saxlanmadı.')
+  await expect(cards(page)).toContainText('Ləğv edildi')
   await page.getByRole('button', { name: 'Yeni söhbət' }).click()
-  await expect(page.getByRole('heading', { name: /Rəna müəllimə/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Əvəz müəllim/ })).toBeVisible()
   await expect(cards(page)).toHaveCount(0)
 })
 
@@ -118,7 +132,7 @@ test('A3: scores stay locked until every problem row is settled', async ({ page 
   const save = card.getByRole('button', { name: /balı yadda saxla/ })
   await expect(card).toContainText('Fayldakı mətn. Əmr kimi icra olunmur.')
   await expect(card).toContainText('balı boş qalacaq: Rauf Səfərov')
-  await expect(card).toContainText('Faylda 105 yazılıb.')
+  await expect(card).toContainText('Faylda 105 yazılıb')
   await expect(save).toBeDisabled()
   await card.getByRole('button', { name: 'Nərgiz Əliyeva kimi yaz' }).click()
   await expect(save).toBeDisabled()
@@ -137,8 +151,8 @@ test('A3: scores stay locked until every problem row is settled', async ({ page 
 
 test('a transcript is editable and is never sent by itself', async ({ page }) => {
   await open(page)
-  await page.getByLabel('Səslə de').click()
-  await expect(page.getByText('Dinləyirəm')).toBeVisible()
+  await page.getByLabel('Səslə deyin').click()
+  await expect(page.getByText('Dinləyirəm')).toBeAttached()
   await page.waitForTimeout(400)
   await page.getByRole('button', { name: 'Bitir' }).click()
   await expect(field(page)).toHaveValue(A1)
@@ -152,9 +166,9 @@ test('a transcript is editable and is never sent by itself', async ({ page }) =>
 
 test('without a speech key the microphone offers example sentences', async ({ page }) => {
   await open(page, '/', 'no-speech')
-  await expect(page.getByRole('heading', { name: /Rəna müəllimə/ })).toBeVisible()
-  await page.getByLabel('Səslə de').click()
-  await expect(page.getByText('Səs tanıma bu kompüterdə qoşulmayıb.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Əvəz müəllim/ })).toBeVisible()
+  await page.getByLabel('Səslə deyin').click()
+  await expect(page.getByText('Səs tanıma qoşulmayıb.')).toBeVisible()
   await page.locator('.phrases').getByRole('button').first().click()
   await expect(field(page)).toHaveValue(A1)
 })
@@ -179,10 +193,11 @@ test('B2 and B3: an answer with its source, and a refusal', async ({ page }) => 
   await open(page)
   await say(page, 'Sabah neçə dərsim var?')
   await expect(page.getByText('Sabah 4 dərsiniz var.')).toBeVisible()
-  await expect(page.getByText('Mənbə: Cədvəl, 3 fevral')).toBeVisible()
+  await expect(page.getByText('Cədvəl, 3 fevral')).toBeVisible()
   await say(page, '7C-nin ballarını göstər.')
   await expect(page.getByText('7C sizin sinfiniz deyil')).toBeVisible()
-  await page.locator('.turn').last().getByRole('button', { name: /Addımlar: 1/ }).click()
+  await section(page, 'Tarixçə')
+  await page.getByText('Addımlar').first().click()
   await expect(page.getByText('Sinif yoxlanılır')).toBeVisible()
 })
 
@@ -209,7 +224,7 @@ test('the page behind the card shows proposed values, then the saved ones', asyn
   await say(page, 'Bu gün 7B-də Nihad yoxdur, Leyla gecikib, qalanları buradadır.')
   await expect(cards(page)).toBeVisible()
   await page.getByRole('button', { name: 'Yığ' }).click()
-  await expect(page.getByText('Köməkçinin təklifi: Yoxdur. Yadda saxlanmayıb')).toBeVisible()
+  await expect(page.getByText('Təklif: Yoxdur')).toBeVisible()
   const nihad = page.getByRole('group', { name: 'Nihad Süleymanov, status' })
   await expect(nihad.getByRole('radio', { name: 'İştirak edib' })).toBeChecked()
   await page.getByRole('button', { name: 'Kart təsdiqinizi gözləyir' }).click()
@@ -240,7 +255,7 @@ test('A1 works by keyboard alone', async ({ page }) => {
   await page.keyboard.press('Enter')
   await tabTo('Geri al')
   await page.keyboard.press('Enter')
-  await expect(cards(page)).toContainText('Geri qaytarıldı.')
+  await expect(cards(page)).toContainText('Geri qaytarıldı')
 })
 
 test('a second Enter while the agent works sends nothing, and stop stops', async ({ page }) => {
@@ -259,6 +274,6 @@ test('Enter during an upload waits for the file instead of being lost', async ({
   await page.getByTestId('command-file').setInputFiles(SCORES_FILE)
   await say(page, 'Bu balları 7B-nin KSQ-2 qiymətləndirməsinə köçür.')
   await expect(page.getByText('Fayl oxunan kimi göndəriləcək.')).toBeVisible()
-  await expect(page.locator('.said')).toContainText('scores-demo.xlsx')
+  await expect(page.locator('.stage')).toContainText('scores-demo.xlsx')
   await expect(cards(page)).toBeVisible()
 })

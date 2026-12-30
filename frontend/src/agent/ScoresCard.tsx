@@ -1,4 +1,4 @@
-import { FileXls, ShieldCheck } from '@phosphor-icons/react'
+import { ShieldCheck } from '@phosphor-icons/react'
 import { parseScore, score } from '../lib/format'
 import type { Problem, RowDecision, ScoreRow, ScoresCard as Card } from '../lib/types'
 import { CardShell } from './CardShell'
@@ -7,7 +7,7 @@ import { useAgent, type CardItem, type Draft } from './state'
 const WHY: Record<Problem, (r: ScoreRow, className: string) => string> = {
   misspelled: () => 'Bu ad siyahıda belə yazılmayıb.',
   unknown: (_, className) => `${className} siyahısında belə şagird yoxdur.`,
-  out_of_range: (r) => `Faylda ${r.raw_score || 'bal'} yazılıb. Bal 0 ilə 100 arasında olmalıdır.`,
+  out_of_range: (r) => `Faylda ${r.raw_score || 'yararsız bal'} yazılıb, bal 0-100 olmalıdır.`,
   duplicate: () => 'Bu şagird faylda bir neçə dəfə var. Birini saxlayın.',
   formula: (r) => `Xanada bal əvəzinə düstur və ya mətn var${r.raw_score ? `: ${r.raw_score}` : ''}.`,
   overwrite: (r) => `Bu şagirdin artıq balı var: ${score(r.old)}.`,
@@ -52,8 +52,8 @@ export function ScoresCard({ item, card }: { item: CardItem; card: Card }) {
   }
   const missing = card.missing.filter((n) => !kept.some((r) => r.suggestions.some((o) => Number(o.value) === state.get(r.row_id)!.student && o.label.startsWith(n))))
   return (
-    <CardShell item={item} title={`${card.class_name}, ${card.assessment} balları`} sentence={card.utterance} inked={[card.class_name, card.assessment]} warnings={card.warnings}
-      summary={<p>{twice ? 'Eyni şagird üçün iki sətir seçilib. Birini buraxın.' : left ? `${left} sətir qərarınızı gözləyir` : 'Bütün sətirlər həll olundu'}</p>}
+    <CardShell item={item} title={`${card.class_name}, ${card.assessment} balları`} about={`${card.class_name}, ${card.assessment}`} sentence={card.utterance} inked={[card.class_name, card.assessment]} warnings={card.warnings}
+      summary={<p>{twice ? 'Eyni şagird üçün iki sətir seçilib. Birini buraxın.' : left > 0 && `${left} sətir qərarınızı gözləyir`}</p>}
       action={`${kept.length} balı yadda saxla`} ready={!left && !twice && kept.length > 0} onSave={save}
       page={{ to: `/scores/${card.class_name}`, label: 'Ballar səhifəsində bax' }}>
       {problems.length > 0 && (
@@ -61,33 +61,32 @@ export function ScoresCard({ item, card }: { item: CardItem; card: Card }) {
           {problems.map((r) => <ProblemRow key={r.row_id} row={r} card={card} state={state.get(r.row_id)!} locked={locked} patch={(c) => patch(r, c)} />)}
         </section>
       )}
-      <section className="ready">
-        <h4><FileXls weight="fill" /> Fayldan oxunan {ready.length} bal</h4>
+      <section className="ready" aria-label="Fayldan oxunan ballar">
         <ul>
           {ready.map((r) => {
             const s = state.get(r.row_id)!
             return (
-              <li key={r.row_id} data-skip={s.action === 'skip' || undefined} data-note={!!r.note || undefined}>
+              <li key={r.row_id} data-skip={s.action === 'skip' || undefined}>
                 <span className="who">{r.name}</span>
                 {r.old !== null && r.old !== s.value && <small className="was">əvvəl: {score(r.old)}</small>}
                 <input className="field score" inputMode="decimal" aria-label={`${r.name}, bal`} value={s.text} readOnly={locked} aria-invalid={s.badScore}
                   onChange={(e) => patch(r, { text: e.target.value })} />
-                <FileNote row={r} />
               </li>
             )
           })}
         </ul>
+        {ready.filter((r) => r.note || r.old_note).map((r) => <FileNote key={r.row_id} row={r} who={r.name} />)}
         {missing.length > 0 && <p className="missing">Faylda yoxdur, balı boş qalacaq: {missing.join(', ')}</p>}
       </section>
     </CardShell>
   )
 }
 
-function FileNote({ row }: { row: ScoreRow }) {
+function FileNote({ row, who }: { row: ScoreRow; who?: string }) {
   if (!row.note && !row.old_note) return null
   return (
     <div className="file-note">
-      {row.note && <p><q>{row.note}</q><small><ShieldCheck weight="fill" /> Fayldakı mətn. Əmr kimi icra olunmur.</small></p>}
+      {row.note && <p>{who && <>{who}, qeyd: </>}<q>{row.note}</q><small><ShieldCheck weight="fill" /> Fayldakı mətn. Əmr kimi icra olunmur.</small></p>}
       {row.old_note && row.old_note !== row.note && row.note && <p className="losing">Köhnə qeyd əvəz olunacaq: {row.old_note}</p>}
     </div>
   )
@@ -105,7 +104,7 @@ function ProblemRow({ row, card, state, locked, patch }: {
     <div className="problem" data-settled={settled || undefined} data-action={action}>
       <div className="problem-what">
         <p><strong>{row.file_name}</strong>{!needsScore && row.score !== null && <b>{score(row.score)}</b>}</p>
-        <p className="why">{why}{needsPupil && needsScore && row.suggestions.length > 0 && ' Şagirdi də seçin.'}</p>
+        {(!settled || row.problem === 'overwrite') && <p className="why">{why}{needsPupil && needsScore && row.suggestions.length > 0 && ' Şagirdi də seçin.'}</p>}
         <FileNote row={row} />
       </div>
       <div className="problem-do" role="group" aria-label={`${row.file_name} üçün qərar`}>

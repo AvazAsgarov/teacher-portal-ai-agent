@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { ArrowUp, FileXls, Microphone, Paperclip, Stop, X } from '@phosphor-icons/react'
-import { EXAMPLES } from './examples'
+import { PHRASES } from './examples'
 import { useMic } from './mic'
 import { useAgent } from './state'
 
@@ -39,8 +39,8 @@ export function Command({ variant, onFocus }: { variant: 'hero' | 'bar'; onFocus
       {problem && <p className="command-note bad" role="alert">{problem}</p>}
       {phrases && (
         <div className="phrases">
-          <p>Səs tanıma bu kompüterdə qoşulmayıb. Nümunə cümlə seçə bilərsiniz:</p>
-          {EXAMPLES.map((x) => <button key={x.text} type="button" onClick={() => { setDraft(x.text); setPhrases(false); field.current?.focus() }}>{x.text}</button>)}
+          <p>Səs tanıma qoşulmayıb. Cümlə seçin:</p>
+          {PHRASES.map((x) => <button key={x} type="button" onClick={() => { setDraft(x); setPhrases(false); field.current?.focus() }}>{x}</button>)}
         </div>
       )}
       <form className="command" data-help={variant === 'hero' ? 'assistant-open' : undefined} data-state={mic.state} data-over={over}
@@ -48,16 +48,14 @@ export function Command({ variant, onFocus }: { variant: 'hero' | 'bar'; onFocus
         onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={drop}>
         {talking ? <Listening mic={mic} /> : (
           <textarea ref={field} rows={1} aria-label="Köməkçiyə tapşırıq" value={draft} maxLength={1000}
-            placeholder={variant === 'hero' ? 'Nə etmək lazımdır? Bir cümlə ilə yazın və ya deyin.' : 'Tapşırıq yazın və ya deyin'}
+            placeholder="Nə etmək lazımdır?"
             onFocus={onFocus} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} />
         )}
         <div className="command-tools">
-          {talking ? (
+          {mic.state === 'writing' ? null : talking ? (
             <>
-              <button type="button" className="button quiet" onClick={mic.cancel} disabled={mic.state === 'writing'}>Ləğv et</button>
-              <button type="button" className="button primary" onClick={mic.stop} disabled={mic.state === 'writing'}>
-                {mic.state === 'writing' ? 'Mətnə çevrilir…' : 'Bitir'}
-              </button>
+              <button type="button" className="button quiet" onClick={mic.cancel}>Ləğv et</button>
+              <button type="button" className="button primary" onClick={mic.stop}>Bitir</button>
             </>
           ) : (
             <>
@@ -70,10 +68,10 @@ export function Command({ variant, onFocus }: { variant: 'hero' | 'bar'; onFocus
                   {a.uploading ? <small>oxunur…</small> : <button type="button" aria-label="Faylı çıxar" onClick={a.detach}><X weight="bold" /></button>}
                 </span>
               )}
-              <span className="command-hint" role="status">{a.queued ? 'Fayl oxunan kimi göndəriləcək.' : heard && draft ? 'Səsdən yazıldı. Göndərməzdən əvvəl yoxlayın.' : ''}</span>
-              <button type="button" className="tool mic" aria-label="Səslə de" title="Səslə de" disabled={mic.state === 'asking' || a.busy}
+              <span className="command-hint" role="status">{a.queued ? 'Fayl oxunan kimi göndəriləcək.' : heard && draft ? 'Göndərməzdən əvvəl yoxlayın.' : ''}</span>
+              <button type="button" className="tool mic" aria-label="Səslə deyin" title="Səslə deyin" disabled={mic.state === 'asking' || a.busy}
                 aria-expanded={session?.speech === false ? phrases : undefined}
-                onClick={() => (session?.speech === false ? setPhrases((v) => !v) : void mic.start())}>{variant === 'hero' && 'Səslə de'}<Microphone /></button>
+                onClick={() => (session?.speech === false ? setPhrases((v) => !v) : void mic.start())}><Microphone /></button>
               {a.busy
                 ? <button type="button" className="send" aria-label="Dayandır" title="Dayandır" onClick={a.stop}><Stop weight="fill" /></button>
                 : <button className="send" aria-label="Göndər" title="Göndər" disabled={!draft.trim() || a.queued}><ArrowUp weight="bold" /></button>}
@@ -129,7 +127,7 @@ function Listening({ mic }: { mic: ReturnType<typeof useMic> }) {
   }, [levels, heardAt, since, state])
   return (
     <div className="listening">
-      <span role="status">{state === 'writing' ? 'Yazıya çevrilir' : 'Dinləyirəm'}</span>
+      <span role="status" className={state === 'writing' ? undefined : 'sr-only'}>{state === 'writing' ? 'Yazıya çevrilir' : 'Dinləyirəm'}</span>
       <canvas ref={canvas} />
       <span ref={clock} className="clock">0:00</span>
     </div>

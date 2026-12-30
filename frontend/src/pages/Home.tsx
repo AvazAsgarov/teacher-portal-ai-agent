@@ -1,11 +1,10 @@
-import { useState } from 'react'
-import { NotePencil } from '@phosphor-icons/react'
+import { ArrowUp, NotePencil } from '@phosphor-icons/react'
 import { Command } from '../agent/Command'
-import { EXAMPLES } from '../agent/examples'
+import { EXAMPLES, MIC } from '../agent/examples'
 import { useAgent } from '../agent/state'
 import { Thread } from '../agent/Thread'
 import { Day } from '../components/Day'
-import { Failure } from '../components/ui'
+import { Failure, Whole } from '../components/ui'
 import type { Session, Timetable } from '../lib/types'
 
 export function Home() {
@@ -16,33 +15,29 @@ export function Home() {
       <Thread />
       <div className="talk-foot">
         <Command variant="bar" />
-        <button className="button quiet new-talk" onClick={reset}><NotePencil /> Yeni söhbət</button>
+        <button className="tool new-talk" aria-label="Yeni söhbət" title="Yeni söhbət" onClick={reset}><NotePencil /></button>
       </div>
     </div>
   )
 }
 
-const COUNT = ['', 'bir', 'iki', 'üç', 'dörd', 'beş', 'altı', 'yeddi']
+const COUNT = ['', 'Bir', 'İki', 'Üç', 'Dörd', 'Beş', 'Altı', 'Yeddi']
 
 function greeting(session: Session) {
   const hour = new Date().getHours()
-  const [first, last = ''] = session.teacher.name.split(' ')
-  return `${hour < 5 || hour >= 18 ? 'Axşamınız' : hour < 12 ? 'Sabahınız' : 'Günortanız'} xeyir, ${first} ${/v[ay]$|eva$|ova$/.test(last) ? 'müəllimə' : 'müəllim'}`
+  return `${hour < 5 || hour >= 18 ? 'Axşamınız' : hour < 12 ? 'Sabahınız' : 'Günortanız'} xeyir, ${session.teacher.address}`
 }
 
-/** One true sentence about the day, from the timetable. */
+/** What is still open today. The strip of lessons shows the rest. */
 function dayLine(t: Timetable) {
   const own = t.lessons.filter((l) => l.date === t.today)
-  if (!own.length) return 'Bu gün dərsiniz yoxdur.'
+  if (!own.length) return 'Bu gün dərsiniz yoxdur'
   const left = own.filter((l) => !l.attendance_saved).length
-  const count = `Bu gün ${COUNT[own.length] ?? own.length} dərsiniz var`
-  if (left === own.length) return `${count}, davamiyyət hələ yazılmayıb.`
-  return left ? `${count}, ${COUNT[left] ?? left} dərsin davamiyyəti qalıb.` : `${count}, davamiyyətin hamısı yazılıb.`
+  return left ? `${COUNT[left] ?? left} dərsin davamiyyəti qalıb` : 'Davamiyyət yazılıb'
 }
 
 function Welcome() {
   const { session, sessionError, retrySession, today, setDraft } = useAgent()
-  const [wantsFile, setWantsFile] = useState(false)
   return (
     <div className="welcome">
       {sessionError && !session && <Failure text={sessionError} retry={retrySession} />}
@@ -50,18 +45,17 @@ function Welcome() {
       <Command variant="hero" />
       <ul className="examples" aria-label="Nümunə tapşırıqlar">
         {EXAMPLES.map((x) => (
-          <li key={x.title}>
+          <li key={x.text}>
             <button onClick={() => {
-              setDraft(x.text)
-              setWantsFile(!!x.file)
-              document.querySelector<HTMLTextAreaElement>('.command textarea')?.focus()
+              // The microphone and the file picker are the field's own: an example only presses them.
+              if (x.press) document.querySelector<HTMLElement>(x.press)?.click()
+              if (x.press !== MIC) { setDraft(x.text); document.querySelector<HTMLTextAreaElement>('.command textarea')?.focus() }
             }}>
-              <x.icon /><span>{x.text}</span>
+              <i><x.icon /><ArrowUp weight="bold" /></i><span><Whole text={x.text} /></span>
             </button>
           </li>
         ))}
       </ul>
-      {wantsFile && <p className="command-note">Balların olduğu Excel faylını sancaq düyməsi ilə əlavə edin və ya xananın üstünə atın.</p>}
       <Day large />
     </div>
   )

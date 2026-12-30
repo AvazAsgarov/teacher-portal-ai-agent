@@ -17,25 +17,25 @@ export function Substitutions() {
     ? c.card.rows.filter((r) => !r.exists && ((c.draft.selected as string[] | undefined)?.includes(r.row_id) ?? r.selected)).map((r) => ({ ...r, date: c.card.date, reason: c.draft.reason ?? c.card.reason ?? '' })) : []))
   return (
     <>
-      <PageHead title="Əvəzetmə" sub="Sorğunun göndərilməsi həmkarınızın razılaşması demək deyil." />
+      <PageHead title="Əvəzetmə" />
       <div className="two">
         <NewRequest />
         <section>
           {error && <Failure text={error} retry={retry} stale={!!data} />}
-          {!data ? !error && <Loading rows={4} /> : !data.length && !waiting.length ? <Empty title="Sorğu yoxdur">Yeni sorğunu soldakı formadan və ya köməkçiyə yazaraq göndərin.</Empty> : (
+          {!data ? !error && <Loading rows={4} /> : !data.length && !waiting.length ? <Empty title="Sorğu yoxdur" /> : (
             <ul className="panel requests" aria-label="Sorğular">
-              {waiting.map((r) => (
+              {waiting.map((r, i) => (
                 <li key={`w${r.row_id}`} data-waiting>
                   <time dateTime={r.date}><b>{Number(r.date.slice(8))}</b>{day(r.date).split(' ')[1]}</time>
                   <div><strong>{r.class_name}, {period(r.period)}</strong><span>{weekday(r.date)}, {BELLS[r.period]}</span></div>
-                  <p>{r.reason}</p><span className="chip" data-status="open">Yadda saxlanmayıb</span>
+                  <p>{r.reason}</p>{i === 0 && <span className="chip" data-status="open">Yadda saxlanmayıb</span>}
                 </li>
               ))}
               {data.map((s) => (
                 <li key={s.id}>
                   <time dateTime={s.date}><b>{Number(s.date.slice(8))}</b>{day(s.date).split(' ')[1]}</time>
                   <div><strong>{s.class_name}, {period(s.period)}</strong><span>{weekday(s.date)}, {BELLS[s.period]}</span></div>
-                  <p>{s.reason}</p><span className="chip" data-status="saved">Göndərilib</span>
+                  <p>{s.reason}</p><span className="sent" role="img" aria-label="Göndərilib" title="Göndərilib"><Tick /></span>
                 </li>
               ))}
             </ul>
@@ -81,8 +81,7 @@ function NewRequest() {
     }
   }
   return (
-    <form className="panel form" data-help="substitution-new" onSubmit={submit} noValidate>
-      <h2>Yeni sorğu</h2>
+    <form className="panel form" aria-label="Yeni sorğu" data-help="substitution-new" onSubmit={submit} noValidate>
       <fieldset disabled={saving}>
         <label><span>Tarix</span>
           <select className="field" value={date} aria-invalid={tried && !date} onChange={(e) => { setDate(e.target.value); setState({ kind: 'idle' }) }}>

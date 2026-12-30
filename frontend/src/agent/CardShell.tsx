@@ -7,7 +7,9 @@ import { useAgent, type CardItem } from './state'
 
 interface Props {
   item: CardItem
-  title: string; when?: string
+  /** For screen readers; on screen the sentence and the button say it. */
+  title: string
+  about: string
   sentence: string; inked: string[]
   warnings?: string[]
   children: ReactNode
@@ -17,7 +19,7 @@ interface Props {
 }
 
 /** Every approval card: the inked sentence, the work, and one foot that says what will happen and then what did. */
-export function CardShell({ item, title, when, sentence, inked, warnings = [], children, summary, action, ready, onSave, page }: Props) {
+export function CardShell({ item, title, about, sentence, inked, warnings = [], children, summary, action, ready, onSave, page }: Props) {
   const { cancel, undo, setSheet } = useAgent()
   const { status, result, error } = item
   const id = item.card.proposal_id
@@ -26,10 +28,7 @@ export function CardShell({ item, title, when, sentence, inked, warnings = [], c
   return (
     <article className="card" data-status={status} data-kind={item.kind} data-testid="card" aria-label={title}>
       <header>
-        <div className="card-title">
-          <h3>{title}</h3>{when && <span>{when}</span>}
-          <Chip status={status} kind={item.kind} />
-        </div>
+        <p className="card-about">{about}</p>
         <blockquote>{parts.map((p, i) => (p.inked ? <mark key={i} style={{ animationDelay: `${250 + word++ * 110}ms` }}>{p.text}</mark> : p.text))}</blockquote>
         {warnings.map((w) => <p className="warning" key={w}><Warning weight="fill" /> {w}</p>)}
       </header>
@@ -39,18 +38,17 @@ export function CardShell({ item, title, when, sentence, inked, warnings = [], c
           <>
             <div className="card-summary">
               {error ? <p className="error-text" role="alert">{error}</p> : summary}
-              <p className="fine">AI səhv edə bilər. Təsdiqdən əvvəl yoxlayın.</p>
             </div>
             <button className="button quiet" onClick={() => cancel(id)} disabled={status === 'saving'}>Ləğv et</button>
-            <button className="button primary large" onClick={onSave} disabled={!ready || status === 'saving'} data-busy={status === 'saving' || undefined}>
+            <button className="button primary large" onClick={(e) => { e.currentTarget.closest<HTMLElement>('.card')!.style.setProperty('--from', `${e.currentTarget.offsetWidth}px`); onSave() }} disabled={!ready || status === 'saving'} data-busy={status === 'saving' || undefined}>
               {status === 'saving' ? 'Yadda saxlanılır…' : action}
             </button>
           </>
         ) : status === 'saved' || status === 'undoing' ? (
           <>
-            <span className="seal"><Tick size={40} /></span>
+            <span className="seal"><i><Tick size={40} /></i></span>
             <div className="card-summary"><p className="done" role="status">{result!.message}</p>
-              {error ? <p className="error-text" role="alert">{error}</p> : <Link to={page.to} onClick={() => setSheet(false)}>{page.label}</Link>}</div>
+              {error ? <p className="error-text" role="alert">{error}</p> : <Link to={page.to} aria-label={page.label} onClick={() => setSheet(false)}>Bax</Link>}</div>
             {result!.can_undo && result!.journal_id !== null && (
               <button className="button" onClick={() => undo(id)} disabled={status === 'undoing'}>
                 <ArrowCounterClockwise weight="bold" /> {status === 'undoing' ? 'Geri alınır…' : 'Geri al'}
@@ -58,13 +56,10 @@ export function CardShell({ item, title, when, sentence, inked, warnings = [], c
             )}
           </>
         ) : (
-          <p role="status">{status === 'undone' ? 'Geri qaytarıldı. Əvvəlki məlumat bərpa olundu.'
-            : status === 'cancelled' ? 'Ləğv edildi. Heç nə yadda saxlanmadı.' : 'Bu kart yenisi ilə əvəz olunub.'}</p>
+          <p role="status">{status === 'undone' ? 'Geri qaytarıldı'
+            : status === 'cancelled' ? 'Ləğv edildi' : 'Yenisi ilə əvəz olunub'}</p>
         )}
       </footer>
     </article>
   )
 }
-
-const CHIP = { open: 'Yadda saxlanmayıb', saving: 'Yadda saxlanmayıb', saved: 'Yadda saxlanıldı', undoing: 'Yadda saxlanıldı', undone: 'Geri qaytarıldı', cancelled: 'Ləğv edildi', superseded: 'Əvəz olunub' }
-const Chip = ({ status, kind }: Pick<CardItem, 'status' | 'kind'>) => <span className="chip" data-status={status}>{status === 'saved' && kind === 'substitution' ? 'Göndərildi' : CHIP[status]}</span>

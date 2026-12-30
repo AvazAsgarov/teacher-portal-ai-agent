@@ -5,17 +5,21 @@ import { STATUS_LABEL, STATUSES } from '../lib/format'
 import type { Status } from '../lib/types'
 import { Tick } from './Mark'
 
-export function PageHead({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
+/** Keeps "7A-da" on one line: browsers break after a hyphen. */
+export const Whole = ({ text }: { text: string }) => text.split(/(\S+-\S+)/).map((p, i) => (i % 2 ? <span key={i} className="whole">{p}</span> : p))
+
+/** The navigation already names the page, so on screen its head is only what can be done there. */
+export function PageHead({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <header className="page-head">
-      <div><h1>{title}</h1>{sub && <p>{sub}</p>}</div>
-      <div className="page-tools">{children}</div>
+      <h1 className="sr-only">{title}</h1>
+      {children}
     </header>
   )
 }
 
-export const ClassTabs = ({ base, classes }: { base: string; classes: string[] }) => (
-  <nav className="tabs" aria-label="Sinif">
+export const ClassTabs = ({ base, classes }: { base: string; classes: string[] }) => classes.length > 0 && (
+  <nav className="tabs classes" aria-label="Sinif">
     {classes.map((c) => <NavLink key={c} to={`${base}/${c}`}>{c}</NavLink>)}
   </nav>
 )
@@ -49,13 +53,13 @@ export const Loading = ({ rows = 6 }: { rows?: number }) => (
   <div className="skeleton" role="status" aria-label="Yüklənir">{Array.from({ length: rows }, (_, i) => <i key={i} />)}</div>
 )
 
-export const Empty = ({ title, children }: { title: string; children: ReactNode }) => (
-  <div className="empty"><h2>{title}</h2><p>{children}</p></div>
+export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => (
+  <div className="empty"><h2>{title}</h2>{children && <p>{children}</p>}</div>
 )
 
 export const Failure = ({ text, retry, stale }: { text: string; retry: () => void; stale?: boolean }) => (
   <div className="notice bad" role="alert">
-    <div><h2>{stale ? 'Məlumat yenilənmədi' : 'Səhifə açılmadı'}</h2><p>{text}{stale && ' Aşağıdakı məlumat köhnə ola bilər.'}</p></div>
+    <div><h2>{stale ? 'Məlumat yenilənmədi' : 'Səhifə açılmadı'}</h2><p>{text}{stale && ' Köhnə məlumat göstərilir.'}</p></div>
     <button className="button" onClick={retry}><ArrowClockwise /> Yenidən cəhd et</button>
   </div>
 )

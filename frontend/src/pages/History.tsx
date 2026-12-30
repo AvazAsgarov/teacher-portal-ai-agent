@@ -3,7 +3,7 @@ import { DownloadSimple, ThumbsDown, ThumbsUp } from '@phosphor-icons/react'
 import { Empty, Failure, Loading, PageHead } from '../components/ui'
 import { useAgent } from '../agent/state'
 import { api, FIXTURES } from '../lib/api'
-import { dayTime, decimal } from '../lib/format'
+import { dayTime } from '../lib/format'
 import { message, useLoad } from '../lib/hooks'
 import type { Run } from '../lib/types'
 
@@ -14,11 +14,11 @@ export function History() {
   const { data, error, retry } = useLoad(load, turns.filter((t) => !t.running).length)
   return (
     <>
-      <PageHead title="Tarixçə" sub="Köməkçiyə verdiyiniz tapşırıqlar. Qiymətiniz onu yaxşılaşdırmağa kömək edir.">
+      <PageHead title="Tarixçə">
         {!FIXTURES && !!data?.length && <a className="button" href="/api/runs/export" download><DownloadSimple /> Faylı endir</a>}
       </PageHead>
       {error && <Failure text={error} retry={retry} stale={!!data} />}
-      {!data ? !error && <Loading rows={5} /> : !data.length ? <Empty title="Hələ tapşırıq yoxdur">Aşağıdakı xanaya bir cümlə yazın.</Empty>
+      {!data ? !error && <Loading rows={5} /> : !data.length ? <Empty title="Hələ tapşırıq yoxdur" />
         : <ul className="panel runs">{data.map((r) => <RunRow key={r.id} run={r} />)}</ul>}
     </>
   )
@@ -43,16 +43,16 @@ function RunRow({ run }: { run: Run }) {
         {run.heard && run.heard !== run.utterance && <p className="muted">Eşidilən: {run.heard}</p>}
         <p className="muted">{run.result}</p>
       </div>
-      <details><summary>Addımlar: {run.steps.length}</summary><ol>{run.steps.map((s, i) => <li key={i}>{s}</li>)}</ol></details>
-      <p className="run-when">{dayTime(run.created_at)}<span>{decimal(run.seconds, 1)} san</span></p>
+      <details><summary>Addımlar</summary><ol>{run.steps.map((s, i) => <li key={i}>{s}</li>)}</ol></details>
+      <p className="run-when">{dayTime(run.created_at)}</p>
       <div className="rate" role="group" aria-label="Qiymət">
         <button aria-label="Yaxşı" aria-pressed={rating === 'good'} disabled={busy} onClick={() => rate('good')}><ThumbsUp weight={rating === 'good' ? 'fill' : 'regular'} /></button>
         <button aria-label="Pis" aria-pressed={rating === 'bad'} disabled={busy} onClick={() => rate('bad')}><ThumbsDown weight={rating === 'bad' ? 'fill' : 'regular'} /></button>
       </div>
       {rating && (
         <form className="run-comment" onSubmit={(e) => { e.preventDefault(); void rate(rating) }}>
-          <input className="field" aria-label="Şərh" placeholder="Şərh: nə yaxşı idi, nə səhv getdi?" value={comment} onChange={(e) => setComment(e.target.value)} />
-          <button className="button" disabled={busy || comment === saved}>Şərhi saxla</button>
+          <input className="field" aria-label="Şərh" placeholder="Şərh" value={comment} onChange={(e) => setComment(e.target.value)} />
+          <button className="button" disabled={busy || comment === saved}>Saxla</button>
         </form>
       )}
       {error && <p className="error-text" role="alert">{error}</p>}

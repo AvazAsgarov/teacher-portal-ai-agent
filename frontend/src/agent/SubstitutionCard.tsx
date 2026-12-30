@@ -11,9 +11,9 @@ export function SubstitutionCard({ item, card }: { item: CardItem; card: Card })
   const reason = item.draft.reason ?? card.reason ?? ''
   const toggle = (row: string) => edit(id, (d) => ({ ...d, selected: selected.includes(row) ? selected.filter((x) => x !== row) : [...selected, row] }))
   return (
-    <CardShell item={item} title="Əvəzetmə sorğusu" when={`${day(card.date)}, ${card.weekday}`} sentence={card.utterance}
+    <CardShell item={item} title="Əvəzetmə sorğusu" about={`${day(card.date)}, ${card.weekday}`} sentence={card.utterance}
       inked={[card.weekday, 'bütün dərslərim', card.reason ?? '']}
-      summary={<p>{!selected.length ? 'Ən azı bir dərs seçin.' : !reason.trim() ? 'Səbəbi yazın.' : `Sorğu ${day(card.date)} üçün göndəriləcək.`}</p>}
+      summary={!selected.length ? <p>Ən azı bir dərs seçin.</p> : !reason.trim() && <p>Səbəbi yazın.</p>}
       action={`${selected.length} sorğunu göndər`} ready={selected.length > 0 && !!reason.trim()}
       onSave={() => confirm(id, { selected, reason: reason.trim() })} page={{ to: '/substitutions', label: 'Sorğulara bax' }}>
       <div className="slots">
@@ -24,7 +24,6 @@ export function SubstitutionCard({ item, card }: { item: CardItem; card: Card })
               <input type="checkbox" checked={on} disabled={locked || r.exists} onChange={() => toggle(r.row_id)} aria-label={`${r.class_name}, ${ordinal(r.period)} dərs`} />
               <span className="slot-time">{BELLS[r.period]}</span>
               <strong>{r.class_name}</strong>
-              <span>{ordinal(r.period)} dərs</span>
               {r.exists && <small>sorğu artıq göndərilib</small>}
             </label>
           )
@@ -32,7 +31,7 @@ export function SubstitutionCard({ item, card }: { item: CardItem; card: Card })
       </div>
       <label className="reason">
         <span>Səbəb</span>
-        <input className="field" value={reason} maxLength={200} readOnly={locked} required aria-invalid={!locked && !reason.trim()} placeholder="Məsələn: təlim, seminar"
+        <input className="field" value={reason} maxLength={200} readOnly={locked} required aria-invalid={!locked && !reason.trim()}
           onChange={(e) => edit(id, (d) => ({ ...d, reason: e.target.value }))} />
       </label>
     </CardShell>

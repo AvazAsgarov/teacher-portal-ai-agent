@@ -32,20 +32,19 @@ function ScoresPage({ name }: { name: string }) {
   }
   return (
     <>
-      <PageHead title={`Ballar, ${name}`} sub={current && (current.average === null ? 'Bal hələ yazılmayıb' : `${current.title} üzrə orta bal ${decimal(current.average, 1)}`)}>
-        <ImportButton />
+      <PageHead title={`Ballar, ${name}`}>
         <ClassTabs base="/scores" classes={session?.classes ?? []} />
+        {data && current && (
+          <Segmented name="assessment" label="Qiymətləndirmə" disabled={saving} value={String(current.id)} onChange={choose}
+            options={data.assessments.map((a) => ({ value: String(a.id), label: a.title }))} />
+        )}
+        {current?.average != null && <span className="average">Orta bal {decimal(current.average, 1)}</span>}
+        <ImportButton />
       </PageHead>
       {error && <Failure text={error} retry={retry} stale={!!data} />}
       {!data ? !error && <Loading rows={10} /> : !current
-        ? <Empty title="Qiymətləndirmə yoxdur">Bu sinif üçün hələ KSQ yaradılmayıb.</Empty>
-        : <>
-            <div className="sub-tools">
-              <Segmented name="assessment" label="Qiymətləndirmə" disabled={saving} value={String(current.id)} onChange={choose}
-                options={data.assessments.map((a) => ({ value: String(a.id), label: a.title }))} />
-            </div>
-            <Sheet key={`${current.id}|${JSON.stringify(current.rows)}`} name={name} assessment={current} {...{ dirty, setDirty, state, setState }} />
-          </>}
+        ? <Empty title="Qiymətləndirmə yoxdur" />
+        : <Sheet key={`${current.id}|${JSON.stringify(current.rows)}`} name={name} assessment={current} {...{ dirty, setDirty, state, setState }} />}
     </>
   )
 }
@@ -101,6 +100,7 @@ function Sheet({ name, assessment, dirty, setDirty, state, setState }: {
   return (
     <>
       <ol className="panel roster scores">
+        <li className="roster-head" aria-hidden="true"><span /><span>{proposed.size > 0 && <em>Yadda saxlanmayıb</em>}</span><span /><span>Bal</span><span>Qeyd</span></li>
         {rows.map((r, i) => {
           const bad = parseScore(r.text) === undefined
           const wish = proposed.get(r.student_id)
@@ -108,19 +108,19 @@ function Sheet({ name, assessment, dirty, setDirty, state, setState }: {
             <li key={r.student_id}>
               <span className="num">{i + 1}</span>
               <span className="who">{r.name}
-                {wish !== undefined && wish !== r.score && <small className="proposal">Köməkçinin təklifi: {score(wish)}. Yadda saxlanmayıb</small>}</span>
+                {wish !== undefined && wish !== r.score && <small className="proposal">Təklif: {score(wish)}</small>}</span>
               <span className="bar" aria-hidden="true"><i style={{ width: `${bad ? 0 : parseScore(r.text) ?? 0}%` }} /></span>
               <div className="score-cell">
                 {bad && <span className="error-text">0-100 olmalıdır</span>}
                 <input className="field score" inputMode="decimal" readOnly={saving} aria-label={`${r.name}, bal`} aria-invalid={bad} value={r.text} placeholder="–" onChange={(e) => edit(r.student_id, { text: e.target.value })} />
               </div>
-              <input className="field plain" aria-label={`${r.name}, qeyd`} placeholder="Qeyd" value={r.note} maxLength={200} readOnly={saving} onChange={(e) => edit(r.student_id, { note: e.target.value })} />
+              <input className="field plain" aria-label={`${r.name}, qeyd`} placeholder=" " value={r.note} maxLength={200} readOnly={saving} onChange={(e) => edit(r.student_id, { note: e.target.value })} />
             </li>
           )
         })}
       </ol>
-      <SaveBar state={state} idle={invalid > 0 ? <span className="error-text">{invalid} bal düzgün deyil. Əvvəlcə düzəldin.</span>
-        : <>Yazılıb: {filled}  ·  Boş: {rows.length - filled}{dirty && <strong className="unsaved">Dəyişiklik yadda saxlanmayıb</strong>}</>}>
+      <SaveBar state={state} idle={invalid > 0 ? <span className="error-text">{invalid} bal düzgün deyil</span>
+        : <>{filled < rows.length && `Boş: ${rows.length - filled}`}{dirty && <strong className="unsaved">Yadda saxlanmayıb</strong>}</>}>
         <button className="button primary" data-help="scores-save" onClick={save} disabled={invalid > 0 || !dirty || saving}>Yadda saxla</button>
       </SaveBar>
     </>

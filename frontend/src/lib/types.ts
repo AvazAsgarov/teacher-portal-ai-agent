@@ -54,7 +54,7 @@ export type AgentEvent =
   | { type: 'error'; code: string; message: string }
   | { type: 'done'; run_id: number }
 
-export interface Session { teacher: { name: string }; today: string; classes: string[]; mode: 'live' | 'replay' | 'offline'; speech: boolean }
+export interface Session { teacher: { name: string; /** How the teacher is spoken to, such as "Əvəz müəllim". */ address: string }; today: string; classes: string[]; mode: 'live' | 'replay' | 'offline'; speech: boolean }
 export interface Lesson {
   lesson_id: number; class_name: string; period: number; date: string; starts_at: string; ends_at: string; attendance_saved: boolean
 }

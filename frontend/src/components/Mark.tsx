@@ -1,10 +1,15 @@
-/** The letter ə. While the agent works, its stroke draws itself. */
-export function Mark({ size = 32, working = false }: { size?: number; working?: boolean }) {
-  return (
-    <span className={`mark${working ? ' working' : ''}`} style={{ width: size, height: size }} aria-hidden="true">
-      <svg viewBox="0 0 32 32"><path pathLength={100} d="M22.5 16.4H9.5a6.5 6.5 0 0 0 13 0 6.5 6.5 0 0 0-11.2-4.5" /></svg>
-    </span>
-  )
+import { useEffect, useRef } from 'react'
+import { drops } from '../lib/silk'
+
+/** The agent's presence: a drop cut from the living silk. It has no letter and no face, and it moves only with the cloth. */
+export function Drop() {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const el = ref.current!
+    drops.add(el)
+    return () => { drops.delete(el) }
+  }, [])
+  return <span className="drop" aria-hidden="true"><canvas ref={ref} width={132} height={132} /></span>
 }
 
 /** A tick that draws itself. */

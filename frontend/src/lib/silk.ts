@@ -4,6 +4,9 @@ export const silk = { mood: 'rest' as Mood, level: 0, wave: -1 }
 /** A bright fold runs through the cloth once: the server confirmed a save. */
 export const sendWave = () => { silk.wave = 0 }
 
+/** Small canvases that show a piece of the same cloth. */
+export const drops = new Set<HTMLCanvasElement>()
+
 const RESOLUTION = 0.75
 const VERTEX = `attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`
 const FRAGMENT = `
@@ -80,6 +83,9 @@ export function drape(canvas: HTMLCanvasElement): () => void {
     gl.uniform1f(u.level, level)
     gl.uniform1f(u.wave, silk.wave)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    // A drop is a lens on the brightest fold; it must be copied in the same frame as the cloth is drawn.
+    const side = canvas.height * 0.8
+    for (const drop of drops) drop.getContext('2d')!.drawImage(canvas, canvas.width * 0.4, canvas.height * 0.1, side, side, 0, 0, drop.width, drop.height)
   }
   const fit = () => {
     // The cloth is soft, so less than the CSS size is enough and keeps an ordinary laptop cool.

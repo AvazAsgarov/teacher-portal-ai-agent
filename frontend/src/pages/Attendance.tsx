@@ -4,7 +4,7 @@ import { cellStatus, selectedLessons } from '../agent/AttendanceCard'
 import { useAgent } from '../agent/state'
 import { ClassTabs, Empty, Failure, Loading, PageHead, SaveBar, Segmented, STATUS_OPTIONS, type SaveState } from '../components/ui'
 import { api } from '../lib/api'
-import { day, period, STATUS_LABEL, STATUSES, weekday } from '../lib/format'
+import { day, period, STATUS_LABEL, STATUSES } from '../lib/format'
 import { message, useLoad, useUnsaved } from '../lib/hooks'
 import type { AttendanceSheet, Status } from '../lib/types'
 
@@ -23,14 +23,21 @@ function AttendancePage({ name, date }: { name: string; date?: string }) {
   const load = useCallback(() => api.attendance(name, date), [name, date])
   const { data, error, retry } = useLoad(load, version)
   const lesson = data?.lessons.find((l) => String(l.lesson_id) === params.get('lesson')) ?? data?.lessons[0]
+  const query = (id: number) => { const p = new URLSearchParams(params); p.set('lesson', String(id)); return `?${p}` }
   return (
     <>
-      <PageHead title={`Davamiyyət, ${name}`} sub={data && `${day(data.date)}, ${weekday(data.date).toLocaleLowerCase('az')}`}>
+      <PageHead title={`Davamiyyət, ${name}`}>
         <ClassTabs base="/attendance" classes={session?.classes ?? []} />
+        {data && lesson && (
+          <nav className="tabs" aria-label="Dərs">
+            {data.lessons.map((l) => <Link key={l.lesson_id} to={query(l.lesson_id)} aria-current={l === lesson ? 'page' : undefined}>{period(l.period)}</Link>)}
+          </nav>
+        )}
+        {data && data.date !== session?.today && <time dateTime={data.date}>{day(data.date)}</time>}
       </PageHead>
       {error && <Failure text={error} retry={retry} stale={!!data} />}
       {!data ? !error && <Loading rows={10} /> : !lesson
-        ? <Empty title="Bu gün bu siniflə dərsiniz yoxdur">Dərs günlərini <Link to="/timetable">cədvəldə</Link> görə bilərsiniz.</Empty>
+        ? <Empty title="Bu gün bu siniflə dərsiniz yoxdur" />
         // A new key after each save elsewhere: the sheet starts again from what the server holds.
         : <Sheet key={`${lesson.lesson_id}|${JSON.stringify(lesson.rows)}|${lesson.saved}`} lesson={lesson} data={data} />}
     </>
@@ -39,7 +46,6 @@ function AttendancePage({ name, date }: { name: string; date?: string }) {
 
 function Sheet({ lesson, data }: { lesson: LessonSheet; data: AttendanceSheet }) {
   const { changed, openCards } = useAgent()
-  const [params] = useSearchParams()
   const [rows, setRows] = useState(lesson.rows)
   const [all, setAll] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -78,33 +84,27 @@ function Sheet({ lesson, data }: { lesson: LessonSheet; data: AttendanceSheet })
       setState({ kind: 'error', text: `Yadda saxlanılmadı. ${message(e)}` })
     }
   }
-  const counts = STATUSES.map((s) => [s, rows.filter((r) => r.status === s).length] as const).filter(([, n]) => n > 0)
-  const query = (id: number) => { const p = new URLSearchParams(params); p.set('lesson', String(id)); return `?${p}` }
+  const counts = STATUSES.map((s) => [s, rows.filter((r) => r.status === s).length] as const).filter(([s, n]) => s !== 'present' && n > 0)
   return (
     <>
-      <div className="sub-tools">
-        <nav className="tabs" aria-label="Dərs">
-          {data.lessons.map((l) => <Link key={l.lesson_id} to={query(l.lesson_id)} aria-current={l === lesson ? 'page' : undefined}>{period(l.period)}</Link>)}
-        </nav>
-        {!lesson.saved && <span className="chip" data-status="open">Yadda saxlanmayıb</span>}
-      </div>
       <ol className="panel roster" data-lesson={lesson.lesson_id}>
+        <li className="roster-head" aria-hidden="true"><span /><span>{proposed.size > 0 && <em>Yadda saxlanmayıb</em>}</span><div>{STATUSES.map((s) => <span key={s}>{STATUS_LABEL[s]}</span>)}</div><span>Qeyd</span></li>
         {rows.map((r, i) => {
           const wish = proposed.get(r.student_id)
           return (
             <li key={r.student_id} data-status={r.status}>
               <span className="num">{i + 1}</span>
               <span className="who">{r.name}
-                {wish && wish !== r.status && <small className="proposal">Köməkçinin təklifi: {STATUS_LABEL[wish]}. Yadda saxlanmayıb</small>}</span>
+                {wish && wish !== r.status && <small className="proposal">Təklif: {STATUS_LABEL[wish]}</small>}</span>
               <div data-help={i === 0 ? 'attendance-status' : undefined}>
                 <Segmented name={`s-${r.student_id}`} label={`${r.name}, status`} value={r.status} options={STATUS_OPTIONS} disabled={saving} onChange={(status) => edit(r.student_id, { status })} />
               </div>
-              <input className="field plain" aria-label={`${r.name}, qeyd`} placeholder="Qeyd" value={r.note ?? ''} maxLength={200} readOnly={saving} onChange={(e) => edit(r.student_id, { note: e.target.value })} />
+              <input className="field plain" aria-label={`${r.name}, qeyd`} placeholder=" " value={r.note ?? ''} maxLength={200} readOnly={saving} onChange={(e) => edit(r.student_id, { note: e.target.value })} />
             </li>
           )
         })}
       </ol>
-      <SaveBar state={state} idle={<>{counts.map(([s, n]) => `${STATUS_LABEL[s]}: ${n}`).join('  ·  ')}{dirty && <strong className="unsaved">Dəyişiklik yadda saxlanmayıb</strong>}</>}>
+      <SaveBar state={state} idle={<>{counts.map(([s, n]) => `${STATUS_LABEL[s]}: ${n}`).join('  ·  ')}{dirty && <strong className="unsaved">Yadda saxlanmayıb</strong>}</>}>
         {data.lessons.length > 1 && (
           <label className="check"><input type="checkbox" checked={all} disabled={saving} onChange={(e) => setAll(e.target.checked)} /><span>{data.lessons.length} dərsin hamısına</span></label>
         )}
