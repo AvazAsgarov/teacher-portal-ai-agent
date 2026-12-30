@@ -12,6 +12,8 @@ URL = "https://api.elevenlabs.io/v1/speech-to-text"
 # For the whole transcription, the retry included.
 TIMEOUT_SECONDS = 15.0
 MAX_KEYTERMS = 100
+# Without these the service hears "KSQ-2" as "ÇSG2".
+PORTAL_WORDS = ("KSQ", "davamiyyət", "əvəzetmə", "üzrlü", "gecikib")
 # Replies that may mean the plan rejected the key terms.
 KEYTERMS_REJECTED = {400, 403, 422}
 UNAVAILABLE = "Səs xidməti işləmir. Mətnlə yaza bilərsiniz."
@@ -34,7 +36,12 @@ def _api_key() -> str:
 
 
 def keyterms_for(conn: sqlite3.Connection, teacher_id: int) -> list[str]:
-    """Names of the teacher's classes and pupils, most useful first, at most 100."""
+    """Portal words, assessment titles, classes and pupils: most useful first, at most 100."""
+    titles = conn.execute(
+        "select a.title from assessments a join classes c on c.id = a.class_id"
+        " where c.teacher_id = ? order by a.date, a.id",
+        (teacher_id,),
+    ).fetchall()
     found = conn.execute(
         "select c.name, s.first_name, s.last_name from classes c"
         " left join students s on s.class_id = c.id where c.teacher_id = ?"
@@ -42,7 +49,8 @@ def keyterms_for(conn: sqlite3.Connection, teacher_id: int) -> list[str]:
         (teacher_id,),
     ).fetchall()
     # All class names, then all first names, then all last names.
-    terms = dict.fromkeys(row[column] for column in range(3) for row in found if row[column])
+    names = [row[column] for column in range(3) for row in found if row[column]]
+    terms = dict.fromkeys([*PORTAL_WORDS, *(row[0] for row in titles), *names])
     return list(terms)[:MAX_KEYTERMS]
 
 

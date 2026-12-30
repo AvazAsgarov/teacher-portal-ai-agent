@@ -59,6 +59,11 @@ def school() -> Iterator[sqlite3.Connection]:
         create table classes(id integer primary key, name text, teacher_id integer);
         create table students(id integer primary key, class_id integer,
                               first_name text, last_name text);
+        create table assessments(id integer primary key, class_id integer, title text,
+                                 date text);
+        insert into assessments values
+            (1, 1, 'KSQ-2', '2027-01-29'), (2, 1, 'KSQ-1', '2027-01-19'),
+            (3, 1, 'BSQ', '2027-02-20'), (4, 2, 'Sınaq', '2027-01-01');
         insert into teachers values (1, 'Sevda'), (2, 'Rauf');
         insert into classes values (1, '7A', 1), (2, '9C', 2);
         insert into students values
@@ -111,8 +116,21 @@ def test_at_most_100_keyterms_are_sent(api):
     assert sent[0].content.count(b'name="keyterms"') == 100
 
 
-def test_keyterms_are_the_teachers_classes_and_pupils(school):
-    assert speech.keyterms_for(school, 1) == ["7A", "Aysu", "Kərimli", "Vəliyeva"]
+PORTAL_WORDS = ["KSQ", "davamiyyət", "əvəzetmə", "üzrlü", "gecikib"]
+
+
+def test_keyterms_put_portal_words_and_assessments_before_the_teachers_names(school):
+    assert speech.keyterms_for(school, 1) == [
+        *PORTAL_WORDS,
+        *["KSQ-1", "KSQ-2", "BSQ"],
+        *["7A", "Aysu", "Kərimli", "Vəliyeva"],
+    ]
+
+
+def test_an_assessment_title_of_several_classes_is_sent_once(school):
+    school.execute("insert into classes values (3, '7B', 1)")
+    school.execute("insert into assessments values (5, 3, 'KSQ-1', '2027-01-19')")
+    assert speech.keyterms_for(school, 1).count("KSQ-1") == 1
 
 
 def test_keyterms_are_capped_at_100(school):
@@ -121,7 +139,7 @@ def test_keyterms_are_capped_at_100(school):
         [(f"Ad{n}",) for n in range(150)],
     )
     terms = speech.keyterms_for(school, 1)
-    assert len(terms) == 100 and terms[0] == "7A"
+    assert len(terms) == 100 and terms[:5] == PORTAL_WORDS
 
 
 @pytest.mark.parametrize("status", [400, 403, 422])
