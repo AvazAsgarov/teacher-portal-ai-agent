@@ -49,9 +49,7 @@ def test_a_whole_day_is_one_card(conn: sqlite3.Connection) -> None:
 
 def test_result_says_only_that_the_request_was_sent(conn: sqlite3.Connection) -> None:
     result = confirm(conn, T, card(conn).proposal_id, None)
-    assert result["message"] == (
-        "4 dərs üçün sorğu göndərildi: 9 fevral 2027, çərşənbə axşamı."
-    )
+    assert result["message"] == ("4 dərs üçün sorğu göndərildi: 9 fevral 2027, çərşənbə axşamı.")
     assert rows(conn, "substitutions", NEXT_TUE) == 4
     with pytest.raises(NoUndo):
         undo(conn, T, result["journal_id"])
@@ -80,6 +78,7 @@ def test_three_weeks_ahead_and_no_further(conn: sqlite3.Connection) -> None:
         (TUE, None, "past_date"),
         (date(2027, 2, 8), None, "no_lesson"),  # a Monday
         (NEXT_TUE, [5], "no_lesson"),
+        (NEXT_TUE, [], "no_lesson"),
         (NEXT_WED, [3], "already_requested"),
     ],
 )

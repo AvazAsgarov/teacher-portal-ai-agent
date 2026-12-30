@@ -100,6 +100,8 @@ def propose(
                 unticked = {r.lesson_id for r in base.rows if not r.selected and not r.exists}
                 if periods is None:
                     periods = [r.period for r in base.rows]
+        if periods == []:
+            return Refused("no_lesson", "Heç bir dərs seçilməyib.")
         if periods is not None:
             missing = sorted(set(periods) - {lesson.period for lesson in taught})
             if missing:
@@ -181,8 +183,7 @@ def _apply(
         if row_id not in selected:
             continue
         conn.execute(
-            "insert into substitutions (lesson_id, date, reason, status)"
-            " values (?, ?, ?, 'sent')",
+            "insert into substitutions (lesson_id, date, reason, status) values (?, ?, ?, 'sent')",
             (row.lesson_id, payload["date"], reason),
         )
         sent.append(
