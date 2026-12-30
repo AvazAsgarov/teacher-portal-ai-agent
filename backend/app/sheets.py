@@ -227,6 +227,8 @@ def extract(table: Table, columns: ColumnMap) -> list[RawRow]:
         raise ColumnError("The name column holds no names in these rows.")
     if sum(not any(c.isalpha() for c in name) for name in names) * 2 > len(names):
         raise ColumnError("The name column holds numbers, not names.")
+    if names and not any(r.raw_score or r.problem == "formula" for r in found):
+        raise ColumnError("The score column is empty in every one of these rows.")
     filled = [r for r in found if r.raw_score.lower() not in _ABSENT or r.problem == "formula"]
     if filled and all(r.score is None and r.problem != "formula" for r in filled):
         raise ColumnError("The score column holds no numbers.")

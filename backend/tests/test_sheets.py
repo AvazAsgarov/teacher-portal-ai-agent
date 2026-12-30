@@ -214,3 +214,11 @@ def test_only_a_real_percent_format_multiplies(
     workbook.active["B1"].number_format = number_format
     (row,) = read_rows(saved(workbook), columns())
     assert (row.score, row.problem) == (score, None)
+
+
+def test_a_score_column_that_is_empty_everywhere_is_wrong() -> None:
+    data = book([["Ad Bir", 50], ["Ad İki", 60]])
+    with pytest.raises(ColumnError, match="empty"):
+        read_rows(data, columns("A", "C"))
+    found = read_rows(book([["Ad Bir", "q/b"], ["Ad İki", "-"]]), columns())
+    assert [r.score for r in found] == [None, None]
