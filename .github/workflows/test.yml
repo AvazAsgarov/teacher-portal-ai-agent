@@ -31,3 +31,18 @@ jobs:
         env:
           # School words only. Pupil names stay on the developer's machine.
           PRIVATE_WORDS: ${{ secrets.PRIVATE_WORDS }}
+
+  # Runs its steps only once the interface is in the repository.
+  interface:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: hashFiles('frontend/package-lock.json') != ''
+        with:
+          node-version: "22"
+      - run: npm ci && npm run build
+        if: hashFiles('frontend/package-lock.json') != ''
+        working-directory: frontend

@@ -4,6 +4,7 @@ import sqlite3
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
 
 from app.deps import current_teacher, get_conn
 from app.speech import SpeechUnavailable, keyterms_for, transcribe
@@ -15,6 +16,10 @@ TOO_LARGE = "Səs yazısı çox böyükdür. Daha qısa deyin və ya yazın."
 WRONG_TYPE = "Bu fayl səs yazısı deyil. Yenidən yazın və ya mətnlə yazın."
 
 router = APIRouter()
+
+
+class Transcript(BaseModel):
+    text: str
 
 
 async def _read_audio(request: Request) -> bytes:
@@ -32,7 +37,7 @@ async def transcribe_recording(
     request: Request,
     teacher_id: Annotated[int, Depends(current_teacher)],
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
-) -> dict[str, str]:
+) -> Transcript:
     """The body is the recording itself: a multipart upload would be spooled to disk.
 
     The text goes back to the browser for the teacher to check; nothing else happens here.
@@ -51,4 +56,4 @@ async def transcribe_recording(
         raise HTTPException(503, str(error)) from None
     if not text:
         raise HTTPException(422, NOT_HEARD)
-    return {"text": text}
+    return Transcript(text=text)
