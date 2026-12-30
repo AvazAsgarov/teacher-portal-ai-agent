@@ -58,6 +58,15 @@ def _by_first_name(said: str, students: list[Student]) -> list[Student]:
     return [s for s in students if _is_form_of(said, _key(s.first_name))]
 
 
+def _by_name_part(said: str, students: list[Student]) -> list[Student]:
+    """Pupils with a two-part first name of which `said` is one part: people shorten them."""
+    return [
+        s
+        for s in students
+        if len(parts := _key(s.first_name).split()) > 1 and any(_is_form_of(said, p) for p in parts)
+    ]
+
+
 def _suggestions(said: str, students: list[Student]) -> list[Student]:
     if " " in said:
         limit = _MIN_FULL_NAME_RATIO
@@ -73,9 +82,16 @@ def match(said: str, students: list[Student]) -> Match:
     said = _key(said.strip(_PUNCTUATION)).strip(_PUNCTUATION)
     if len(said) < 2:
         return Match("none", [])
-    found = _by_full_name(said, students) or _by_first_name(said, students)
+    if full := _by_full_name(said, students):
+        return Match("exact" if len(full) == 1 else "ambiguous", full)
+    named = _by_first_name(said, students)
+    shortened = _by_name_part(said, students)
+    found = [s for s in students if s in named or s in shortened]
+    if len(found) > 1:
+        return Match("ambiguous", found)
     if found:
-        return Match("exact" if len(found) == 1 else "ambiguous", found)
+        # Part of a name alone is never enough to be sure.
+        return Match("exact" if named else "suggest", found)
     close = _suggestions(said, students)
     return Match("suggest" if close else "none", close)
 
@@ -101,5 +117,6 @@ def mentions(text: str, students: list[Student]) -> list[Student]:
                 used.update(span)
         for span, run in runs:
             if used.isdisjoint(span):
-                found.update(s.id for s in _by_first_name(run, students))
+                named = _by_first_name(run, students) + _by_name_part(run, students)
+                found.update(s.id for s in named)
     return [s for s in students if s.id in found]

@@ -202,3 +202,23 @@ def test_mentions_every_pupil_reached_once():
 def test_mentions_hyphenated_name_keeps_single_word_hits():
     pupils = _class("7C", 201, ["Anna Orlova", "Anna-Maria Orlova"])
     assert mentions("Anna-Mariaya beş", pupils) == pupils
+
+
+@pytest.mark.parametrize("said", ["Əli", "Əliyə", "Əlinin"])
+def test_short_form_of_two_part_name_is_ambiguous(said):
+    m = match(said, ALIS)
+    assert m.kind == "ambiguous" and m.students == ALIS[:2]
+    assert mentions(f"{said} 5 yaz", ALIS) == ALIS[:2]
+
+
+@pytest.mark.parametrize("said", ["Əli", "Əliyə", "Rza", "Rzanın"])
+def test_one_part_of_the_only_two_part_name_is_suggested(said):
+    m = match(said, [ALIS[0], ALIS[2]])
+    assert m.kind == "suggest" and m.students == [ALIS[0]]
+    assert mentions(said, [ALIS[0], ALIS[2]]) == [ALIS[0]]
+
+
+def test_other_part_reaches_every_pupil():
+    pupils = ALIS + _class("7G", 601, ["Rza Quliyev"])
+    m = match("Rza", pupils)
+    assert m.kind == "ambiguous" and m.students == [pupils[0], pupils[3]]
