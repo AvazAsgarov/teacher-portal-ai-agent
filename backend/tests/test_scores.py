@@ -274,8 +274,9 @@ def test_the_same_pupil_twice_is_a_duplicate(conn: sqlite3.Connection) -> None:
 
 def test_accepting_a_suggestion_cannot_make_a_duplicate(conn: sqlite3.Connection) -> None:
     found = card(conn, full(("Nərgiz Əliyeva", 70), ("Nərgiz Əlyeva", 80)))
-    wrong = row(found, "Nərgiz Əlyeva")
-    edits = {"decisions": [decide(wrong, student_id=int(wrong.suggestions[0].value), score=80)]}
+    right, wrong = row(found, "Nərgiz Əliyeva"), row(found, "Nərgiz Əlyeva")
+    nergiz = int(wrong.suggestions[0].value)
+    edits = {"decisions": [decide(right, score=70), decide(wrong, student_id=nergiz, score=80)]}
     with pytest.raises(InvalidEdits, match="iki sətir"):
         confirm(conn, T, found.proposal_id, edits)
 
@@ -401,6 +402,76 @@ def test_a_score_entered_meanwhile_makes_the_card_stale(conn: sqlite3.Connection
     confirm(conn, T, second.proposal_id, None)
     with pytest.raises(Stale):
         confirm(conn, T, first.proposal_id, None)
+
+
+@pytest.mark.parametrize(("value", "problem"), [("abc", "out_of_range"), ("=40+40", "formula")])
+def test_a_duplicate_does_not_hide_an_unusable_value(
+    conn: sqlite3.Connection, value: str, problem: str
+) -> None:
+    found = card(conn, full(("Nihad Süleymanov", 70), ("Nihad Süleymanov", value)))
+    good, bad = found.rows[:2]
+    assert (good.problem, bad.problem) == ("duplicate", problem)
+    with pytest.raises(InvalidEdits, match="balı yazın"):
+        confirm(conn, T, found.proposal_id, {"decisions": [decide(good, "skip"), decide(bad)]})
+
+
+def test_an_exact_and_a_misspelled_row_of_one_pupil_are_both_flagged(
+    conn: sqlite3.Connection,
+) -> None:
+    found = card(conn, full(("Nərgiz Əliyeva", 70), ("Nərgiz Əlyeva", 80)))
+    right, wrong = found.rows[:2]
+    assert [right.problem, wrong.problem] == ["duplicate", "duplicate"]
+    assert (wrong.student_id, len(wrong.suggestions)) == (None, 1)
+
+
+@pytest.mark.parametrize(("note", "warned"), [("yeni", True), (None, False), ("köhnə", False)])
+def test_several_suggestions_say_whose_note_would_be_replaced(
+    conn: sqlite3.Connection, note: str | None, warned: bool
+) -> None:
+    conn.execute("update students set first_name = 'Leyla' where last_name = 'Əliyeva'")
+    conn.execute(
+        "update scores set note = 'köhnə' where student_id = ? and assessment_id = ?",
+        (pupil_id(conn, "Leyla Qasımova"), assessment_id(conn, "7B")),
+    )
+    conn.commit()
+    found = card(conn, full(("Leyla", 90, note)), assessment="KSQ-1")
+    labels = [o.label for o in row(found, "Leyla").suggestions]
+    expected = "Leyla Qasımova (hazırkı bal: 91)"
+    if warned:
+        expected = "Leyla Qasımova (hazırkı bal: 91, «köhnə» qeydi əvəz olunacaq)"
+    assert expected in labels
+    assert len(labels) == 2
+
+
+@pytest.mark.parametrize("make", ["clean", "manual"])
+def test_saving_what_is_already_there_is_not_an_event(
+    conn: sqlite3.Connection, client: TestClient, make: str
+) -> None:
+    if make == "clean":
+        confirm(conn, T, card(conn, read_table(make_files.clean())).proposal_id, None)
+        entries = rows(conn, "journal")
+        result = confirm(conn, T, card(conn, read_table(make_files.clean())).proposal_id, None)
+    else:
+        body = manual(conn, ("Nihad Süleymanov", 72, None))
+        entries = rows(conn, "journal")
+        result = client.post("/api/manual/scores", json=body).json()
+    assert result["message"] == "Dəyişiklik yoxdur."
+    assert (result["journal_id"], result["can_undo"]) == (None, False)
+    assert rows(conn, "journal") == entries
+
+
+def test_a_decision_without_a_score_key_says_so(conn: sqlite3.Connection) -> None:
+    found = demo_card(conn)
+    edits = settled(found)
+    del edits["decisions"][1]["score"]
+    with pytest.raises(InvalidEdits, match="bal sahəsi göndərilməyib"):
+        confirm(conn, T, found.proposal_id, edits)
+
+
+def test_a_cut_note_is_marked_in_the_warnings(conn: sqlite3.Connection) -> None:
+    found = card(conn, full(("Nihad Süleymanov", 70, "a" * 301), ("Leyla Qasımova", 80, "b" * 300)))
+    assert found.warnings == ["Nihad Süleymanov: qeyd uzun olduğu üçün 300 simvola qısaldıldı."]
+    assert [len(r.note) for r in found.rows[:2]] == [300, 300]
 
 
 # --- The manual form ----------------------------------------------------------------------

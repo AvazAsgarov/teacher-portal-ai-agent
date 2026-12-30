@@ -76,10 +76,16 @@ def _class_dative(class_name: str) -> str:
     return f"{class_name}-{'ya' if class_name[-1].upper() in 'AIOU' else 'yə'}"
 
 
-def _option(conn: sqlite3.Connection, assessment_id: int, student: Student) -> Option:
-    old, _ = _saved(conn, assessment_id, student.id)
-    shown = "" if old is None else f" (hazırkı bal: {old:g})"
-    return Option(value=str(student.id), label=_full_name(student) + shown)
+def _option(conn: sqlite3.Connection, assessment_id: int, student: Student, note: str) -> Option:
+    """A pupil to choose, with what choosing them would replace."""
+    old, old_note = _saved(conn, assessment_id, student.id)
+    shown = [] if old is None else [f"hazırkı bal: {old:g}"]
+    if note and old_note and note != old_note:
+        shown.append(f"«{old_note}» qeydi əvəz olunacaq")
+    label = _full_name(student)
+    if shown:
+        label += f" ({', '.join(shown)})"
+    return Option(value=str(student.id), label=label)
 
 
 def _score_rows(
@@ -90,27 +96,33 @@ def _score_rows(
 ) -> tuple[list[ScoreRow], set[int]]:
     """The card's rows, and every pupil that some row is or may be about."""
     exact = [_exact(r.name, students) for r in raw]
-    times = Counter(found[0].id for found in exact if len(found) == 1)
+    # Each row's pupils: the one it names, or else those it may mean.
+    meant = [
+        found if len(found) == 1 else found or names.match(line.name, students).students
+        for line, found in zip(raw, exact, strict=True)
+    ]
+    # A row with a single suggestion counts too: accepting it would clash.
+    times = Counter(close[0].id for close in meant if len(close) == 1)
     rows: list[ScoreRow] = []
     covered: set[int] = set()
-    for line, found in zip(raw, exact, strict=True):
+    for line, found, may_be in zip(raw, exact, meant, strict=True):
         pupil = found[0] if len(found) == 1 else None
-        close = [] if pupil else found or names.match(line.name, students).students
-        covered |= {s.id for s in ([pupil] if pupil else close)}
-        likely = pupil or (close[0] if len(close) == 1 else None)
+        close = [] if pupil else may_be
+        covered |= {s.id for s in may_be}
+        likely = may_be[0] if len(may_be) == 1 else None
         old, old_note = _saved(conn, assessment_id, likely.id) if likely else (None, None)
         note = line.note[:_MAX_NOTE]
         replaces = (line.score is not None and old is not None and line.score != old) or bool(
             note and old_note and note != old_note
         )
-        # One problem per row: first whether there is a pupil, then whether there is a value.
+        # One problem per row. An unusable value goes before a clash, which must not hide it.
         problem: str | None
         if not pupil and not close:
             problem = "formula" if line.problem == "formula" else "unknown"
-        elif pupil and times[pupil.id] > 1:
-            problem = "duplicate"
         elif line.problem:
             problem = line.problem
+        elif likely and times[likely.id] > 1:
+            problem = "duplicate"
         elif not pupil:
             problem = "misspelled"
         else:
@@ -127,7 +139,7 @@ def _score_rows(
                 note=note,
                 old_note=old_note,
                 problem=problem,
-                suggestions=[_option(conn, assessment_id, s) for s in close],
+                suggestions=[_option(conn, assessment_id, s, note) for s in close],
             )
         )
     return rows, covered
@@ -199,12 +211,19 @@ def propose(
         if sum(len(_exact(n, students)) == 1 for n in named) * 2 < len(named):
             return Refused("wrong_class", f"Bu fayl {_class_dative(class_name)} oxşamır.")
         rows, covered = _score_rows(conn, target["id"], students, raw)
+        warnings = [w for w in [sheets_note(table)] if w]
+        long_notes = {str(r.row) for r in raw if len(r.note) > _MAX_NOTE}
+        warnings += [
+            f"{r.name}: qeyd uzun olduğu üçün {_MAX_NOTE} simvola qısaldıldı."
+            for r in rows
+            if r.row_id in long_notes
+        ]
         card = ScoresCard(
             proposal_id=0,
             class_name=class_name,
             assessment=target["title"],
             utterance=utterance,
-            warnings=[w for w in [sheets_note(table)] if w],
+            warnings=warnings,
             rows=rows,
             missing=[_full_name(s) for s in students if s.id not in covered],
         )
@@ -291,8 +310,10 @@ def _decisions(card: ScoresCard, edits: Any) -> dict[str, RowDecision]:
     try:
         checked = ScoresEdits.model_validate(edits)
     except ValidationError as error:
-        bad_score = any(e["loc"][-1] == "score" for e in error.errors())
-        raise InvalidEdits(_RANGE if bad_score else None) from error
+        wrong = {e["type"] for e in error.errors() if e["loc"][-1] == "score"}
+        if "missing" in wrong:
+            raise InvalidEdits("Sətrin qərarında bal sahəsi göndərilməyib.") from error
+        raise InvalidEdits(_RANGE if wrong else None) from error
     found = {d.row_id: d for d in checked.decisions}
     if len(found) != len(checked.decisions) or not set(found) <= {r.row_id for r in card.rows}:
         raise InvalidEdits
@@ -350,6 +371,8 @@ def _apply(
             after[-1],
         )
     message = f"{card.class_name}, {card.assessment}: {len(after)} şagirdin balı yadda saxlanıldı."
+    if not after:
+        message = "Dəyişiklik yoxdur."
     return Applied(before, after, message)
 
 

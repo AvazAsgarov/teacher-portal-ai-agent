@@ -1,14 +1,18 @@
+import asyncio
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from typing import cast
 
 import pytest
 from conftest import T, rows
+from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 
 from app import db, files, seed, sheets
 from app.deps import get_conn
 from app.main import app
 from app.portal import NotAllowed
+from app.routes.files import _read_file
 from demo_files import make_files
 
 
@@ -77,15 +81,23 @@ def test_upload_refuses_what_is_not_excel(client: TestClient) -> None:
     assert "Excel" in sent.json()["detail"]["message"]
 
 
-def test_upload_stops_reading_past_the_limit(client: TestClient) -> None:
-    sent_chunks = 0
+def test_reading_stops_at_the_limit() -> None:
+    consumed = 0
 
-    def body() -> Iterator[bytes]:
-        nonlocal sent_chunks
-        for _ in range(100):
-            sent_chunks += 1
-            yield b"x" * (1024 * 1024)
+    class Endless:
+        async def stream(self) -> AsyncIterator[bytes]:
+            nonlocal consumed
+            for _ in range(100):
+                consumed += 1
+                yield b"x" * (1024 * 1024)
 
-    sent = client.post("/api/files", params={"name": "a.xlsx"}, content=body())
-    assert sent.status_code == 413
-    assert sent.json()["detail"] == {"code": "too_large", "message": "Fayl 2 MB-dan böyükdür."}
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(_read_file(cast(Request, Endless())))
+    assert refused.value.status_code == 413
+    assert refused.value.detail == {"code": "too_large", "message": "Fayl 2 MB-dan böyükdür."}
+    assert consumed == 3  # the chunk that passed 2 MB was the last one taken
+
+
+def test_upload_past_the_limit_is_413(client: TestClient) -> None:
+    content = b"x" * (sheets.MAX_BYTES + 1)
+    assert client.post("/api/files", params={"name": "a.xlsx"}, content=content).status_code == 413
