@@ -6,7 +6,7 @@ target: attendance-save
 example: Bu gün 7B-də Nihad yoxdur, Leyla gecikib, qalanları buradadır.
 asks:
   - Davamiyyəti necə qeyd edim?
-  - Yoxlamanı harada aparım?
+  - Jurnalda davamiyyəti harada qeyd edim?
   - Uşaqların gəlib-gəlmədiyini hara yazım?
   - Bir nəfər dərsə gəlməyib, necə işarələyim?
 ---

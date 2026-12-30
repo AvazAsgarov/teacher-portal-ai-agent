@@ -1,5 +1,5 @@
 - assistant-abilities: Köməkçi nə edə bilir (Sən nə edə bilirsən?; Bu köməkçi nəyə lazımdır?; Mənə nədə kömək edə bilərsən?; Səninlə necə işləyim?)
-- correct-attendance: Davamiyyəti düzəltmək (Davamiyyəti səhv yazmışam, necə düzəldim?; Uşağa "yoxdur" qoymuşam, amma gecikib, nə edim?; Yadda saxladığım davamiyyəti dəyişmək olur?; Səhv yoxlamanı necə geri qaytarım?)
-- enter-scores: Balları daxil etmək və ya Excel-dən köçürmək (Balları necə daxil edim?; KSQ nəticələrini hara yazım?; Exceldə ballarım var, bura necə köçürüm?; Qiymətləri bir-bir yazmamaq olar?)
-- record-attendance: Davamiyyəti qeyd etmək (Davamiyyəti necə qeyd edim?; Yoxlamanı harada aparım?; Uşaqların gəlib-gəlmədiyini hara yazım?; Bir nəfər dərsə gəlməyib, necə işarələyim?)
+- correct-attendance: Davamiyyəti düzəltmək (Davamiyyəti səhv yazmışam, necə düzəldim?; Uşağa "yoxdur" qoymuşam, amma gecikib, nə edim?; Yadda saxladığım davamiyyəti dəyişmək olur?; Səhv davamiyyət qeydini necə geri qaytarım?)
+- enter-scores: Balları daxil etmək və ya Excel-dən köçürmək (Balları necə daxil edim?; KSQ nəticələrini hara yazım?; Excel-də ballarım var, bura necə köçürüm?; Qiymətləri bir-bir yazmamaq olar?)
+- record-attendance: Davamiyyəti qeyd etmək (Davamiyyəti necə qeyd edim?; Jurnalda davamiyyəti harada qeyd edim?; Uşaqların gəlib-gəlmədiyini hara yazım?; Bir nəfər dərsə gəlməyib, necə işarələyim?)
 - request-substitute: Əvəzedici müəllim istəmək (Əvəzetmə sorğusunu necə göndərim?; Sabah gələ bilməyəcəyəm, dərsimi kim keçəcək?; Əvəzedici müəllimi hardan istəyim?; Dərsimə başqasının girməsi üçün nə etməliyəm?)

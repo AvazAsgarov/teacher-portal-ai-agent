@@ -3,11 +3,11 @@ id: enter-scores
 title: Balları daxil etmək və ya Excel-dən köçürmək
 page: /scores/:class
 target: scores-import
-example: Əlavə etdiyim Exceldəki balları 7B-nin KSQ-2 qiymətləndirməsinə köçür.
+example: Əlavə etdiyim Excel-dəki balları 7B-nin KSQ-2 qiymətləndirməsinə köçür.
 asks:
   - Balları necə daxil edim?
   - KSQ nəticələrini hara yazım?
-  - Exceldə ballarım var, bura necə köçürüm?
+  - Excel-də ballarım var, bura necə köçürüm?
   - Qiymətləri bir-bir yazmamaq olar?
 ---
 

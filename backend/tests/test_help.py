@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from app import help as help_module
 from app.help import TARGETS, index_text, load
 
 SNAPSHOT = Path(__file__).parent / "snapshots" / "help_index.txt"
@@ -54,3 +55,58 @@ def test_only_the_article_without_an_action_has_no_example():
 
 def test_index_text_matches_snapshot():
     assert index_text() == SNAPSHOT.read_text(encoding="utf-8")
+
+
+GOOD = """---
+id: sample
+title: Sample
+page: /
+target: timetable
+example:
+asks:
+  - One?
+---
+
+1. Step.
+"""
+
+
+@pytest.fixture
+def help_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(help_module, "HELP_DIR", tmp_path)
+    load.cache_clear()
+    yield tmp_path
+    load.cache_clear()
+
+
+def test_sample_article_loads(help_dir):
+    (help_dir / "sample.md").write_text(GOOD, encoding="utf-8")
+    assert load()["sample"].steps == ["Step."]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        GOOD + "A note that is not a step.\n",
+        GOOD + "2.No space.\n",
+        GOOD.replace("title: Sample\n", ""),
+        GOOD.replace("---\n", ""),
+    ],
+    ids=["extra-line", "bad-step", "missing-key", "no-front-matter"],
+)
+def test_malformed_article_is_reported_with_its_file_name(help_dir, text):
+    (help_dir / "broken.md").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="broken.md"):
+        load()
+
+
+def test_empty_help_directory_raises(help_dir):
+    with pytest.raises(ValueError, match="no help articles"):
+        load()
+
+
+def test_duplicate_ids_raise(help_dir):
+    (help_dir / "first.md").write_text(GOOD, encoding="utf-8")
+    (help_dir / "second.md").write_text(GOOD, encoding="utf-8")
+    with pytest.raises(ValueError, match="second.md.*duplicate id"):
+        load()

@@ -49,9 +49,12 @@ def _parse(text: str) -> Article:
             meta[key] = value.strip()
     steps = []
     for line in body.splitlines():
+        if not line.strip():
+            continue
         number, dot, step = line.partition(". ")
-        if dot and number.isdigit():
-            steps.append(step.strip())
+        if not (dot and number.isdigit()):
+            raise ValueError(f"not a step: {line!r}")
+        steps.append(step.strip())
     return Article(
         id=meta["id"],
         title=meta["title"],
@@ -66,11 +69,18 @@ def _parse(text: str) -> Article:
 @cache
 def load() -> dict[str, Article]:
     """All articles keyed by id, in file name order."""
-    articles = (
-        _parse(path.read_text(encoding="utf-8-sig"))
-        for path in sorted(HELP_DIR.glob("*.md"))
-    )
-    return {article.id: article for article in articles}
+    articles: dict[str, Article] = {}
+    for path in sorted(HELP_DIR.glob("*.md")):
+        try:
+            article = _parse(path.read_text(encoding="utf-8-sig"))
+        except (KeyError, ValueError) as error:
+            raise ValueError(f"{path.name}: {error!r}") from error
+        if article.id in articles:
+            raise ValueError(f"{path.name}: duplicate id {article.id!r}")
+        articles[article.id] = article
+    if not articles:
+        raise ValueError(f"no help articles in {HELP_DIR}")
+    return articles
 
 
 def index_text() -> str:

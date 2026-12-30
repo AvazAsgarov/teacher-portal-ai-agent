@@ -15,4 +15,4 @@ asks:
 2. Dərsi seçin.
 3. Tarixi seçin. Yalnız növbəti 3 həftə ərzindəki tarixlər mümkündür.
 4. Səbəbi yazın.
-5. Sorğunu göndərin. Sorğunun göndərilməsi hələ həmkarınızın razılaşdığı demək deyil.
+5. Sorğunu göndərin. Sorğunun göndərilməsi o demək deyil ki, həmkarınız artıq razılaşıb.
