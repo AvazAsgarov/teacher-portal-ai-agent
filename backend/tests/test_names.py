@@ -5,7 +5,7 @@ from app.names import match, mentions, normalize
 
 
 def _class(name: str, start: int, full_names: list[str]) -> list[Student]:
-    return [Student(start + i, name, *full.split()) for i, full in enumerate(full_names)]
+    return [Student(start + i, name, *full.rsplit(" ", 1)) for i, full in enumerate(full_names)]
 
 
 CLASS_7A = _class(
@@ -114,8 +114,64 @@ def test_ending_reaches_every_pupil():
     assert [s.last_name for s in m.students] == ["Kərimli", "Vəliyeva", "Rzayeva"]
 
 
-def test_equal_name_wins_over_ending():
-    assert match("Elvina", CLASS_7B).students == [CLASS_7B[6]]
+def test_equal_name_does_not_hide_an_inflected_one():
+    m = match("Elvina", CLASS_7B)
+    assert m.kind == "ambiguous" and m.students == CLASS_7B[5:7]
+
+
+SAMIRS = _class("7D", 301, ["Samir Orlov", "Samirə Petrova"])
+ALIS = _class("7E", 401, ["Əli Rza Orlov", "Əli Petrov", "Anna-Maria Sidorova"])
+
+
+def test_samir_dative_is_samire():
+    m = match("Samirə", SAMIRS)
+    assert m.kind == "ambiguous" and m.students == SAMIRS
+    assert mentions("Samirə 5 yaz", SAMIRS) == SAMIRS
+
+
+@pytest.mark.parametrize("said", ["Samir", "Samirin"])
+def test_samir_alone(said):
+    assert match(said, SAMIRS).students == [SAMIRS[0]]
+    assert mentions(said, SAMIRS) == [SAMIRS[0]]
+
+
+@pytest.mark.parametrize("text", ["Əli Rza yoxdur", "Əli Rzaya 5 yaz", "Əli Rzanın", "Əli-Rzaya"])
+def test_mentions_two_part_first_name(text):
+    assert mentions(text, ALIS) == ALIS[:2]
+
+
+@pytest.mark.parametrize("said", ["Anna Maria", "anna-maria", "Anna Mariaya"])
+def test_hyphen_and_space_are_alike(said):
+    assert match(said, ALIS).students == [ALIS[2]]
+    assert mentions(f"{said} gəldi", ALIS) == [ALIS[2]]
+
+
+@pytest.mark.parametrize("said", ["Aysu Kərimlinin", "Kərimli Aysuya", "Aysu Kərimli"])
+def test_full_name_with_ending(said):
+    assert match(said, CLASS_7A) == match("Aysu Kərimli", CLASS_7A)
+    assert match(said, CLASS_7A).kind == "exact"
+    assert mentions(f"{said} beş yaz", CLASS_7A) == [CLASS_7A[0]]
+
+
+def test_full_name_does_not_swallow_other_mentions():
+    found = mentions("Aysu Kərimli, Aysu və Murad", CLASS_7A)
+    assert [s.id for s in found] == [1, 2, 6]
+
+
+def test_full_name_reached_two_ways_is_ambiguous():
+    pupils = _class("7F", 501, ["Samir Aliyev", "Samir Aliyeva"])
+    assert match("Samir Aliyeva", pupils).kind == "ambiguous"
+
+
+@pytest.mark.parametrize("said", ["Nihad'ın", "Nihad’ın"])
+def test_match_handles_apostrophes(said):
+    m = match(said, CLASS_7B)
+    assert m.kind == "exact" and m.students == [CLASS_7B[0]]
+
+
+@pytest.mark.parametrize("said", ["a", "A.", "u"])
+def test_one_letter_is_none(said):
+    assert match(said, PUPILS).kind == "none"
 
 
 def test_mentions():
@@ -143,6 +199,6 @@ def test_mentions_every_pupil_reached_once():
     assert [s.id for s in found] == [1, 2, 5]
 
 
-def test_mentions_hyphenated_name_is_not_split():
+def test_mentions_hyphenated_name_keeps_single_word_hits():
     pupils = _class("7C", 201, ["Anna Orlova", "Anna-Maria Orlova"])
-    assert mentions("Anna-Mariaya beş", pupils) == [pupils[1]]
+    assert mentions("Anna-Mariaya beş", pupils) == pupils
