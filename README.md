@@ -5,9 +5,9 @@
 [![React 19](https://img.shields.io/badge/React-19-2742b8)](frontend/package.json)
 [![Licence: MIT](https://img.shields.io/badge/Licence-MIT-2742b8)](LICENSE)
 
-**An AI agent that turns one spoken or typed Azerbaijani sentence into finished school paperwork, ready for the teacher to approve.**
+**An AI agent that turns one spoken or typed Azerbaijani sentence into finished work on the school platform, ready for the teacher to approve.**
 
-A working prototype, built as a proposal for the teacher platform of the Digital Skills Lyceum in Baku.
+A working prototype, built as a proposal for the teacher platform of the Rəqəmsal Biliklər Liseyi (Digital Skills Lyceum) in Baku.
 
 <!-- FILM -->
 
@@ -22,7 +22,7 @@ Four lessons, two classes, one card. The class has two pupils called Aysu, so th
 
 <img src="docs/images/attendance.webp" width="100%" alt="The agent has asked which Aysu is meant. Below, one card lists the absent pupils of both classes, with a button that saves four lessons.">
 
-### And the rest of the paperwork
+### And the rest of the day
 
 <table>
 <tr>
