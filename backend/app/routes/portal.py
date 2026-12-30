@@ -1,4 +1,4 @@
-"""Portal pages: timetable, attendance, scores, journal."""
+"""Portal pages: timetable, attendance, scores, substitutions, journal."""
 
 import re
 import sqlite3
@@ -8,8 +8,9 @@ from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 
-from app import clock, deps, portal
+from app import clock, deps, portal, proposals, substitution
 
 router = APIRouter()
 
@@ -100,3 +101,33 @@ def scores(name: str, conn: Conn, teacher_id: Teacher, title: str | None = None)
 @router.get("/journal")
 def journal(conn: Conn, teacher_id: Teacher) -> list[dict[str, Any]]:
     return portal.journal(conn, teacher_id)
+
+
+class ManualSubstitution(BaseModel):
+    date: str
+    periods: list[int] | None = None
+    reason: str
+
+
+@router.get("/substitutions")
+def substitutions(conn: Conn, teacher_id: Teacher) -> list[dict[str, Any]]:
+    return substitution.requests(conn, teacher_id)
+
+
+@router.post("/manual/substitutions")
+def manual_substitution(
+    body: ManualSubstitution, conn: Conn, teacher_id: Teacher
+) -> dict[str, Any]:
+    """The form is its own approval: it creates a proposal and confirms it."""
+    day = _day(body.date)
+    outcome = substitution.propose(
+        conn, teacher_id, day, body.periods, body.reason, "Əvəzetmə forması"
+    )
+    if not isinstance(outcome, proposals.Ready):
+        assert isinstance(outcome, proposals.Refused)
+        raise HTTPException(422, {"code": outcome.code, "message": outcome.message})
+    try:
+        return proposals.confirm(conn, teacher_id, outcome.card.proposal_id, None)
+    except proposals.ProposalError as error:
+        status = 422 if isinstance(error, proposals.InvalidEdits) else 409
+        raise HTTPException(status, {"code": error.code, "message": str(error)}) from error
