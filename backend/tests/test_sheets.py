@@ -1,5 +1,6 @@
 import io
 import re
+import tracemalloc
 import zipfile
 from datetime import datetime
 
@@ -222,3 +223,43 @@ def test_a_score_column_that_is_empty_everywhere_is_wrong() -> None:
         read_rows(data, columns("A", "C"))
     found = read_rows(book([["Ad Bir", "q/b"], ["Ad İki", "-"]]), columns())
     assert [r.score for r in found] == [None, None]
+
+
+def _lying(data: bytes, name: str, size: int) -> bytes:
+    """Declare another unzipped size for one entry, in both of its zip headers."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        local = archive.getinfo(name).header_offset
+    raw = bytearray(data)
+    central = raw.rindex(name.encode()) - 46
+    for at in (local + 22, central + 24):
+        raw[at : at + 4] = size.to_bytes(4, "little")
+    return bytes(raw)
+
+
+def test_a_header_that_lies_about_the_size_costs_little_memory() -> None:
+    with zipfile.ZipFile(io.BytesIO(book([["x"]]))) as archive:
+        xml = archive.read("xl/workbook.xml")
+    padded = io.BytesIO()
+    with zipfile.ZipFile(padded, "w", zipfile.ZIP_DEFLATED) as new:
+        with zipfile.ZipFile(io.BytesIO(book([["x"]]))) as old:
+            for name in old.namelist():
+                big = name == "xl/workbook.xml"
+                new.writestr(name, xml + b" " * (60 * 1024 * 1024) if big else old.read(name))
+    data = _lying(padded.getvalue(), "xl/workbook.xml", len(xml))
+    tracemalloc.start()
+    try:
+        with pytest.raises(BadFile):
+            sheets.read_table(data)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 30 * 1024 * 1024
+
+
+def test_only_stored_and_deflated_entries_are_accepted() -> None:
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(book([["x"]]))) as old, zipfile.ZipFile(out, "w") as new:
+        for name in old.namelist():
+            new.writestr(name, old.read(name), compress_type=zipfile.ZIP_BZIP2)
+    with pytest.raises(BadFile):
+        sheets.read_table(out.getvalue())

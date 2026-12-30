@@ -23,6 +23,7 @@ MAX_ROWS = 500
 MAX_COLUMNS = 30
 _SHEET_ROWS = 1_048_576  # the most an Excel sheet can have
 _MAX_VISITED = 5_000_000  # cells walked through, empty ones included
+_CHUNK = 64 * 1024
 _MAX_TEXT = 100  # characters of one cell shown to the model
 _ABSENT = {"", "-", "–", "—", "q/b", "qb", "q.b", "q.b."}
 # Parts of a number format that are shown as they are: "text", \x, _x and *x.
@@ -75,21 +76,39 @@ class RawRow:
     raw_score: str
 
 
-def _check_archive(data: bytes) -> None:
+def _safe_copy(data: bytes) -> bytes:
+    """Unzip into a new archive, counting the bytes really produced.
+
+    The sizes a zip declares may be false, and openpyxl unzips whole entries at once, so it
+    is only given this copy.
+    """
     if len(data) > MAX_BYTES:
         raise BadFile("Fayl 2 MB-dan böyükdür.")
     if data.startswith(b"\xd0\xcf\x11\xe0"):
         raise BadFile(_LOCKED)
+    copy = io.BytesIO()
+    produced = 0
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            entries = archive.infolist()
+        with zipfile.ZipFile(io.BytesIO(data)) as old, zipfile.ZipFile(copy, "w") as new:
+            entries = old.infolist()
+            if any(entry.flag_bits & 1 for entry in entries):
+                raise BadFile(_LOCKED)
+            if len({entry.filename for entry in entries}) != len(entries):
+                raise BadFile(_DAMAGED)
+            for entry in entries:
+                if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    raise BadFile(_DAMAGED)
+                with old.open(entry) as source, new.open(entry.filename, "w") as target:
+                    while chunk := source.read(_CHUNK):
+                        produced += len(chunk)
+                        if produced > MAX_UNZIPPED:
+                            raise BadFile("Fayl açıldıqda 20 MB-dan böyük olur.")
+                        target.write(chunk)
+    except BadFile:
+        raise
     except Exception as error:
         raise BadFile(_DAMAGED) from error
-    if any(entry.flag_bits & 1 for entry in entries):
-        raise BadFile(_LOCKED)
-    # zipfile never reads more of an entry than the size declared here.
-    if sum(entry.file_size for entry in entries) > MAX_UNZIPPED:
-        raise BadFile("Fayl açıldıqda 20 MB-dan böyük olur.")
+    return copy.getvalue()
 
 
 def _read_cells(formulas: Any, values: Any) -> dict[tuple[int, int], Cell]:
@@ -120,7 +139,7 @@ def _read_cells(formulas: Any, values: Any) -> dict[tuple[int, int], Cell]:
 
 def read_table(data: bytes) -> Table:
     """Read the sheet that was open when the file was saved, or else the first filled one."""
-    _check_archive(data)
+    data = _safe_copy(data)
     try:
         # Read-only mode does not expand merged ranges, which may be arbitrarily large.
         formulas = load_workbook(io.BytesIO(data), read_only=True, data_only=False)
