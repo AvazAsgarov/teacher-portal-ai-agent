@@ -5,12 +5,12 @@ from datetime import timedelta
 
 from app import clock, config, db
 
-DEMO_TEACHER_ID = 1
+TEACHER_ID = 1
 _TEACHERS = {  # name, and how the portal addresses the teacher
-    DEMO_TEACHER_ID: ("Əvəz Əsgərov", "Əvəz müəllim"),
+    TEACHER_ID: ("Əvəz Əsgərov", "Əvəz müəllim"),
     2: ("Tofiq Hacızadə", "Tofiq müəllim"),
 }
-_CLASSES = {"7A": DEMO_TEACHER_ID, "7B": DEMO_TEACHER_ID, "7C": 2}
+_CLASSES = {"7A": TEACHER_ID, "7B": TEACHER_ID, "7C": 2}
 
 _PUPILS = {
     "7A": (
@@ -38,7 +38,7 @@ _TIMETABLE = {
     "7C": [(day, period) for day in (2, 3) for period in (5, 6)],
 }
 
-# Days before the demo date: Tuesday and Wednesday of the two earlier weeks.
+# Days before the fixed date: Tuesday and Wednesday of the two earlier weeks.
 _HISTORY = (14, 13, 7, 6)
 # (days before, class, place in the class list) -> status; everyone else is present.
 _EXCEPTIONS = {
@@ -170,7 +170,7 @@ def main() -> None:
     conn = db.connect()
     reset(conn)
     conn.close()
-    print(f"Demo data written to {config.DB_PATH}")
+    print(f"School data written to {config.DB_PATH}")
 
 
 if __name__ == "__main__":

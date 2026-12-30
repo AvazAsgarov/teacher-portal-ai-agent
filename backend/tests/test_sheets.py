@@ -10,7 +10,7 @@ from openpyxl import Workbook
 
 from app import sheets
 from app.sheets import BadFile, ColumnError, ColumnMap, RawRow
-from demo_files import make_files
+from sample_files import make_files
 
 NAMES_7B = [f"{s.first_name} {s.last_name}" for s in CLASS_7B]
 
@@ -48,8 +48,8 @@ def rezip(data: bytes, change: dict[str, bytes]) -> bytes:
     return out.getvalue()
 
 
-def test_demo_file() -> None:
-    found = read_rows(make_files.demo(), columns("B", "C", 2, 17, note_col="D"))
+def test_mixed_file() -> None:
+    found = read_rows(make_files.mixed(), columns("B", "C", 2, 17, note_col="D"))
     assert len(found) == 16
     assert [(r.score, r.raw_score, r.problem) for r in found if r.problem] == [
         (105.0, "105", "out_of_range")
@@ -68,8 +68,8 @@ def test_clean_and_wrong_class_files() -> None:
     assert not {r.name for r in other} & set(NAMES_7B)
 
 
-def test_committed_demo_files_are_readable() -> None:
-    for name in make_files.DEMO_FILES:
+def test_committed_sample_files_are_readable() -> None:
+    for name in make_files.SAMPLE_FILES:
         assert sheets.read_table((make_files.FOLDER / name).read_bytes()).cells
 
 

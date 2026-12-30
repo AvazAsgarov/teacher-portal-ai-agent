@@ -777,7 +777,7 @@ def test_undo_after_a_note_only_change(conn: sqlite3.Connection) -> None:
     assert saved_notes(conn) == [] and saved_status(conn, "Nihad", 1) == "absent"
 
 
-# --- Corrections, more cases
+# --- Corrections that name one lesson
 
 
 def both_lessons(card: AttendanceCard, first_name: str) -> list[str]:

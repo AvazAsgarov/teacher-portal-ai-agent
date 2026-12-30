@@ -7,8 +7,8 @@ from app import db, seed
 
 
 def current_teacher() -> int:
-    """The signed-in teacher: the demo has exactly one."""
-    return seed.DEMO_TEACHER_ID
+    """The signed-in teacher: the prototype has exactly one and no sign-in page."""
+    return seed.TEACHER_ID
 
 
 def get_conn() -> Iterator[sqlite3.Connection]:

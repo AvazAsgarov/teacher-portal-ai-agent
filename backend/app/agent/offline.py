@@ -1,6 +1,6 @@
-"""A stand-in for the model: rules instead of a network call, for the demo without any key.
+"""A stand-in for the model: rules instead of a network call, for running without a key.
 
-It reads the sentences of the demo in a few phrasings and answers with the same tool calls as a
+It reads the main requests in a few phrasings and answers with the same tool calls as a
 model. A sentence with a word it does not know gets a polite question, never a card: a wrong
 card would be worse than none.
 """
@@ -317,7 +317,7 @@ def _read(
                 give(value)
             elif rest and value == "present":
                 everyone = True
-            else:  # a status of nobody, or a second one: not a sentence of the demo
+            else:  # a status of nobody, or a second one: not a sentence this file knows
                 return ASK_AGAIN
     if people and denied and card:  # "Nihad yox, Nərgiz": not him but her
         held = [p.rsplit(" ", 1)[1] for p in card["pupils"] if _is_on(denied[0], p, pupils)]

@@ -1,6 +1,6 @@
-"""Score files with invented pupils. From `backend`: `uv run python -m demo_files.make_files`.
+"""Score files with invented pupils. From `backend`: `uv run python -m sample_files.make_files`.
 
-`demo`, `clean` and `wrong_class` are committed for the demonstration. `titled`,
+`mixed`, `clean` and `wrong_class` are committed, to be tried in the interface. `titled`,
 `journal` and `offset` are differently laid out files for the tests.
 """
 
@@ -42,7 +42,7 @@ def _plain(rows: list[tuple[str, int, str]]) -> bytes:
     return _saved(workbook)
 
 
-def demo() -> bytes:
+def mixed() -> bytes:
     """13 good rows (one note is an instruction), 3 problems, 1 pupil of 7B missing."""
     rows = [(name, score, "") for name, score in zip(_7B, _SCORES, strict=True)]
     rows[2] = ("Nərgiz Əlyeva", rows[2][1], "")  # misspelled
@@ -103,15 +103,15 @@ def offset() -> bytes:
     return _saved(workbook)
 
 
-DEMO_FILES = {
-    "scores-demo.xlsx": demo,
+SAMPLE_FILES = {
+    "scores-mixed.xlsx": mixed,
     "scores-clean.xlsx": clean,
     "scores-wrong-class.xlsx": wrong_class,
 }
 
 
 def main() -> None:
-    for name, make in DEMO_FILES.items():
+    for name, make in SAMPLE_FILES.items():
         (FOLDER / name).write_bytes(make())
         print(FOLDER / name)
 

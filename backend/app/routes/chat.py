@@ -106,7 +106,7 @@ def chat(body: Chat, conn: Conn, teacher_id: Teacher) -> StreamingResponse:
     )
 
 
-# The demo has one teacher, and the log outlives a reset of the school data, so a run is not
+# There is one teacher, and the log outlives a reset of the school data, so a run is not
 # tied to a teacher.
 
 

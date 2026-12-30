@@ -13,7 +13,7 @@ for (const [path, targets] of Object.entries(PAGES)) {
   test(`${path} has its help targets and no sideways scroll`, async ({ page }) => {
     await open(page, path)
     for (const t of [...targets, 'assistant-open']) await expect(page.locator(`[data-help="${t}"]`)).toHaveCount(1)
-    await expect(page.getByText(/DEMO|uydurma/)).toHaveCount(0)
+    await expect(page.getByText(/uydurma/i)).toHaveCount(0)
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 })
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)

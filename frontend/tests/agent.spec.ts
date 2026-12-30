@@ -1,14 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { A1, attendanceCard, cards, field, open, say, SCORES_FILE, section } from './helpers'
+import { ATTENDANCE, attendanceCard, cards, field, open, say, SCORES_FILE, section } from './helpers'
 
-test('A1: asks which Aysu, shows one card for four lessons, saves, undoes', async ({ page }) => {
+test('asks which Aysu, shows one card for four lessons, saves, undoes', async ({ page }) => {
   await open(page)
-  await say(page, A1)
+  await say(page, ATTENDANCE)
   await expect(page.getByText('Aysu dedikdə kimi nəzərdə tutursunuz?')).toBeVisible()
   await expect(cards(page)).toHaveCount(0)
   await page.getByRole('button', { name: /Aysu Vəliyeva/ }).click()
   const card = cards(page)
-  await expect(card).toContainText(A1)
+  await expect(card).toContainText(ATTENDANCE)
   await expect(card).not.toContainText('yadda saxlanıldı')
   await expect(card.getByRole('checkbox')).toHaveCount(4)
   await expect(card.getByLabel('Aysu Vəliyeva, 3-cü dərs')).toHaveValue('absent')
@@ -86,7 +86,7 @@ test('the first example opens the microphone, the file example opens the file pi
   await page.getByRole('button', { name: /Bu balları 7B-nin/ }).click()
   await (await picker).setFiles(SCORES_FILE)
   await expect(field(page)).toHaveValue(/KSQ-2/)
-  await expect(page.locator('.file-chip')).toContainText('scores-demo.xlsx')
+  await expect(page.locator('.file-chip')).toContainText('scores-mixed.xlsx')
 })
 
 test('typing "təsdiqlə" saves nothing', async ({ page }) => {
@@ -108,7 +108,7 @@ test('cancel and a new conversation work', async ({ page }) => {
   await expect(cards(page)).toHaveCount(0)
 })
 
-test('A2: four requests, and a missing reason must be written', async ({ page }) => {
+test('four requests, and a missing reason must be written', async ({ page }) => {
   await open(page)
   await say(page, 'Gələn çərşənbə axşamı gələ bilmirəm, bütün dərslərim üçün əvəzetmə sorğusu hazırla.')
   const card = cards(page)
@@ -123,10 +123,10 @@ test('A2: four requests, and a missing reason must be written', async ({ page })
   await expect(page.getByRole('list', { name: 'Sorğular' }).getByRole('listitem')).toHaveCount(5)
 })
 
-test('A3: scores stay locked until every problem row is settled', async ({ page }) => {
+test('scores stay locked until every problem row is settled', async ({ page }) => {
   await open(page)
   await page.getByTestId('command-file').setInputFiles(SCORES_FILE)
-  await expect(page.locator('.file-chip[data-busy=false]')).toHaveText('scores-demo.xlsx')
+  await expect(page.locator('.file-chip[data-busy=false]')).toHaveText('scores-mixed.xlsx')
   await say(page, 'Bu balları 7B-nin KSQ-2 qiymətləndirməsinə köçür.')
   const card = cards(page)
   const save = card.getByRole('button', { name: /balı yadda saxla/ })
@@ -155,7 +155,7 @@ test('a transcript is editable and is never sent by itself', async ({ page }) =>
   await expect(page.getByText('Dinləyirəm')).toBeAttached()
   await page.waitForTimeout(400)
   await page.getByRole('button', { name: 'Bitir' }).click()
-  await expect(field(page)).toHaveValue(A1)
+  await expect(field(page)).toHaveValue(ATTENDANCE)
   await expect(page.getByText('Göndərməzdən əvvəl yoxlayın.')).toBeVisible()
   await page.waitForTimeout(500)
   await expect(page.locator('.turn')).toHaveCount(0)
@@ -170,10 +170,10 @@ test('without a speech key the microphone offers example sentences', async ({ pa
   await page.getByLabel('Səslə deyin').click()
   await expect(page.getByText('Səs tanıma qoşulmayıb.')).toBeVisible()
   await page.locator('.phrases').getByRole('button').first().click()
-  await expect(field(page)).toHaveValue(A1)
+  await expect(field(page)).toHaveValue(ATTENDANCE)
 })
 
-test('B1: the guide rings the button and can prepare the example', async ({ page }) => {
+test('the guide rings the button and can prepare the example', async ({ page }) => {
   await open(page)
   await say(page, 'Davamiyyəti necə qeyd edim?')
   await page.getByRole('button', { name: 'Mənim üçün hazırla' }).click()
@@ -189,7 +189,7 @@ test('B1: the guide rings the button and can prepare the example', async ({ page
   await expect(ring).toHaveCount(0)
 })
 
-test('B2 and B3: an answer with its source, and a refusal', async ({ page }) => {
+test('an answer with its source, and a refusal', async ({ page }) => {
   await open(page)
   await say(page, 'Sabah neçə dərsim var?')
   await expect(page.getByText('Sabah 4 dərsiniz var.')).toBeVisible()
@@ -203,9 +203,9 @@ test('B2 and B3: an answer with its source, and a refusal', async ({ page }) => 
 
 test('after an error the typed text stays', async ({ page }) => {
   await open(page, '/', 'chat-error')
-  await say(page, A1)
+  await say(page, ATTENDANCE)
   await expect(page.getByRole('alert')).toContainText('Köməkçi hazırda cavab vermir.')
-  await expect(field(page)).toHaveValue(A1)
+  await expect(field(page)).toHaveValue(ATTENDANCE)
 })
 
 test('a failed save keeps the card open with its edits and claims nothing', async ({ page }) => {
@@ -234,10 +234,10 @@ test('the page behind the card shows proposed values, then the saved ones', asyn
   await expect(nihad.getByRole('radio', { name: 'İştirak edib' })).toBeChecked()
 })
 
-test('A1 works by keyboard alone', async ({ page }) => {
+test('attendance works by keyboard alone', async ({ page }) => {
   await open(page)
   await expect(field(page)).toBeFocused()
-  await page.keyboard.type(A1)
+  await page.keyboard.type(ATTENDANCE)
   await page.keyboard.press('Enter')
   const tabTo = async (name: string | RegExp, role: 'button' | 'checkbox' = 'button') => {
     const target = page.getByRole(role, { name })
@@ -260,7 +260,7 @@ test('A1 works by keyboard alone', async ({ page }) => {
 
 test('a second Enter while the agent works sends nothing, and stop stops', async ({ page }) => {
   await page.goto('/')
-  await say(page, A1)
+  await say(page, ATTENDANCE)
   await field(page).fill('ikinci')
   await field(page).press('Enter')
   await expect(page.locator('.turn')).toHaveCount(1)
@@ -274,6 +274,6 @@ test('Enter during an upload waits for the file instead of being lost', async ({
   await page.getByTestId('command-file').setInputFiles(SCORES_FILE)
   await say(page, 'Bu balları 7B-nin KSQ-2 qiymətləndirməsinə köçür.')
   await expect(page.getByText('Fayl oxunan kimi göndəriləcək.')).toBeVisible()
-  await expect(page.locator('.stage')).toContainText('scores-demo.xlsx')
+  await expect(page.locator('.stage')).toContainText('scores-mixed.xlsx')
   await expect(cards(page)).toBeVisible()
 })

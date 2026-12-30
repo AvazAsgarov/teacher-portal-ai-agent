@@ -31,7 +31,7 @@ class Chat:
         return self.send(choices={question["id"]: value})
 
     def attach(self, name: str) -> str:
-        data = (config.BACKEND / "demo_files" / name).read_bytes()
+        data = (config.BACKEND / "sample_files" / name).read_bytes()
         return self.http.post(f"/api/files?name={name}", content=data).json()["file_id"]
 
     def confirm(self, events: list[dict]) -> dict:
@@ -62,14 +62,14 @@ def marks(events: list[dict]) -> dict[str, dict[str, list[str]]]:
 
 BOTH = ["absent", "absent"]
 LATE = ["late", "present"]
-A1 = "Bu gün 7B-də Nihad və Leyla, 7A-da Aysu yoxdur, qalanları buradadır."
+ATTENDANCE = "Bu gün 7B-də Nihad və Leyla, 7A-da Aysu yoxdur, qalanları buradadır."
 KSQ2 = "Bu balları 7B-nin KSQ-2 qiymətləndirməsinə köçür."
 
 
 @pytest.mark.parametrize(
     "said",
     [
-        A1,
+        ATTENDANCE,
         "bugun yeddi b de nihadla leyla gelmeyib yeddi a da aysu yoxdu qalanlari burdadi",
         "7B-də Nihad və Leyla yoxdur, 7A-da Aysu yoxdur, qalanlar buradadır",
         "Bu gün 7B-dən Nihad, Leyla, 7A-dan Aysu gəlməyib. Qalan hamı gəlib.",
@@ -89,8 +89,8 @@ def test_attendance_with_a_choice(chat, said):
     }
 
 
-def test_the_whole_attendance_demo(chat):
-    card = chat.choose(chat.say(A1), "Kərimli")
+def test_the_whole_attendance_case(chat):
+    card = chat.choose(chat.say(ATTENDANCE), "Kərimli")
     corrected = chat.say("yox, Leyla yalnız gecikib")
     assert marks(corrected)["7B"] == {"Nihad": BOTH, "Leyla": LATE}
     old = chat.http.post(f"/api/proposals/{card[0]['card']['proposal_id']}/confirm")
@@ -179,7 +179,7 @@ def test_substitution(chat, said):
     ],
 )
 def test_scores(chat, said):
-    (event, *_) = chat.say(said, file_id=chat.attach("scores-demo.xlsx"))
+    (event, *_) = chat.say(said, file_id=chat.attach("scores-mixed.xlsx"))
     card = event["card"]
     assert (event["kind"], card["class_name"], card["assessment"]) == ("scores", "7B", "KSQ-2")
     problems = sorted(r["problem"] for r in card["rows"] if r["problem"])

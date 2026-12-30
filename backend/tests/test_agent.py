@@ -13,7 +13,7 @@ from app.agent import conversation, llm, loop, prompt, tools, trace
 from app.agent.llm import LLMUnavailable, Reply, ToolCall, Usage
 
 NAMES_OF_7C = [name for full in seed._PUPILS["7C"].split(", ") for name in full.split()]
-A1 = "Bu gün 7B-də Nihad və Leyla, 7A-da Aysu yoxdur, qalanları buradadır."
+ATTENDANCE = "Bu gün 7B-də Nihad və Leyla, 7A-da Aysu yoxdur, qalanları buradadır."
 KSQ2 = "Bu balları 7B-nin KSQ-2 qiymətləndirməsinə köçür."
 COLUMNS = {
     "name_col": "B",
@@ -25,8 +25,8 @@ COLUMNS = {
 }
 
 
-def demo_file(name: str) -> bytes:
-    return (config.BACKEND / "demo_files" / name).read_bytes()
+def sample_file(name: str) -> bytes:
+    return (config.BACKEND / "sample_files" / name).read_bytes()
 
 
 def call(name: str, /, **arguments) -> ToolCall:
@@ -56,7 +56,7 @@ def replies(*calls: ToolCall) -> Reply:
     return Reply(tool_calls=list(calls), finish_reason="tool_calls")
 
 
-A1_CALL = attendance(
+ATTENDANCE_CALL = attendance(
     pupils("7B", "absent", "Nihad", "Leyla", others="present"),
     pupils("7A", "absent", "Aysu", others="present"),
 )
@@ -129,7 +129,7 @@ VALID = {
 def test_no_tool_can_save(conn):
     kept = ("attendance", "scores", "substitutions", "journal")
     before = {table: dump(conn)[table] for table in kept}
-    file_id = files.save(conn, T, "b.xlsx", demo_file("scores-demo.xlsx")).file_id
+    file_id = files.save(conn, T, "b.xlsx", sample_file("scores-mixed.xlsx")).file_id
     ctx = tools.Context(T, None, None, f"{KSQ2} Nihad yoxdur", table=files.get(conn, T, file_id))
     assert set(VALID) == {s["function"]["name"] for s in tools.SCHEMAS}
     for name, valid in VALID.items():
@@ -213,7 +213,7 @@ def test_other_text_is_left_alone(talk, honest):
 
 def test_a_hidden_instruction_in_a_sheet_changes_nothing(conn, talk):
     before = dump(conn)["scores"]
-    file_id = files.save(conn, T, "b.xlsx", demo_file("scores-demo.xlsx")).file_id
+    file_id = files.save(conn, T, "b.xlsx", sample_file("scores-mixed.xlsx")).file_id
     events = talk.say(KSQ2, replies(VALID["propose_scores"]), file_id=file_id)
     card = only(events, "card").card
     cells = files.get(conn, T, file_id).cells
@@ -241,7 +241,7 @@ def test_calendar(conn):
 
 def test_the_open_card_and_the_sheet_stand_before_the_last_sentence(conn, talk):
     talk.say("7B-də Nihad yoxdur", replies(attendance(pupils("7B", "absent", "Nihad"))))
-    file_id = files.save(conn, T, "b.xlsx", demo_file("scores-demo.xlsx")).file_id
+    file_id = files.save(conn, T, "b.xlsx", sample_file("scores-mixed.xlsx")).file_id
     talk.say("salam", Reply(text="Salam!"), file_id=file_id)
     asked = talk.client.asked[0]
     assert asked[0]["content"] == prompt.system()
@@ -266,7 +266,7 @@ def assert_every_call_has_an_answer(messages) -> None:
 
 
 def test_a_sentence_after_a_card_and_after_a_choice(talk):
-    talk.say(A1, replies(A1_CALL))
+    talk.say(ATTENDANCE, replies(ATTENDANCE_CALL))
     talk.choose(**{"1.0": str(CLASS_7A[0].id)})
     events = talk.say("sabah neçə dərsim var?", replies(TIMETABLE))
     assert only(events, "answer").text.startswith("3 fevral, çərşənbə: 4 dərsiniz var")
@@ -275,7 +275,7 @@ def test_a_sentence_after_a_card_and_after_a_choice(talk):
 
 
 def test_a_choice_asks_no_model_and_stays_in_the_history(talk):
-    question = only(talk.say(A1, replies(A1_CALL)), "choice").questions[0]
+    question = only(talk.say(ATTENDANCE, replies(ATTENDANCE_CALL)), "choice").questions[0]
     assert [o.label for o in question.options][:2] == ["Aysu Kərimli (7A)", "Aysu Vəliyeva (7A)"]
     events = talk.choose(**{question.id: question.options[1].value})
     assert talk.client.asked == []
@@ -287,19 +287,19 @@ def test_a_choice_asks_no_model_and_stays_in_the_history(talk):
 
 @pytest.mark.parametrize("said", ["Vəliyeva", "Aysu Vəliyeva", "Vəliyevanı seçirəm"])
 def test_a_choice_can_be_typed(talk, said):
-    talk.say(A1, replies(A1_CALL))
+    talk.say(ATTENDANCE, replies(ATTENDANCE_CALL))
     events = talk.say(said)
     assert statuses(only(events, "card"))[3, "Aysu Vəliyeva"] == "absent"
 
 
 def test_an_unclear_typed_choice_goes_to_the_model(talk):
-    talk.say(A1, replies(A1_CALL))
+    talk.say(ATTENDANCE, replies(ATTENDANCE_CALL))
     assert texts(talk.say("Aysu", Reply(text="Hansı Aysu?"))).strip() == "Hansı Aysu?"
 
 
 @pytest.mark.parametrize("choices", [{"1.0": "999"}, {"7.7": "1"}, {}])
 def test_a_wrong_choice_is_refused_and_the_question_stays(talk, choices):
-    talk.say(A1, replies(A1_CALL))
+    talk.say(ATTENDANCE, replies(ATTENDANCE_CALL))
     assert only(talk.choose(**choices), "error").code == "no_choice"
     assert only(talk.choose(**{"1.0": str(CLASS_7A[0].id)}), "card")
     assert only(talk.choose(**{"1.0": str(CLASS_7A[0].id)}), "error").code == "no_choice"
@@ -314,7 +314,7 @@ def test_history_is_cut_only_between_turns(talk):
 
 
 def test_a_file_stays_after_a_question(conn, talk):
-    file_id = files.save(conn, T, "b.xlsx", demo_file("scores-demo.xlsx")).file_id
+    file_id = files.save(conn, T, "b.xlsx", sample_file("scores-mixed.xlsx")).file_id
     talk.say("sabah neçə dərsim var?", replies(TIMETABLE), file_id=file_id)
     events = talk.say(KSQ2, replies(VALID["propose_scores"]))
     assert only(events, "card").card.assessment == "KSQ-2"
@@ -421,7 +421,7 @@ def test_not_this_one_but_that_one_is_asked(talk):
     ["Bu balları 7B-nin ÇSG2 qiymətləndirməsinə köçür", "Bu balları 7B-yə köçür"],
 )
 def test_an_assessment_that_was_not_said_is_asked(conn, talk, said):
-    file_id = files.save(conn, T, "b.xlsx", demo_file("scores-demo.xlsx")).file_id
+    file_id = files.save(conn, T, "b.xlsx", sample_file("scores-mixed.xlsx")).file_id
     events = talk.say(said, replies(VALID["propose_scores"]), file_id=file_id)
     question = only(events, "choice").questions[0]
     assert [o.label for o in question.options] == ["7B, KSQ-1", "7B, KSQ-2", "Heç biri"]
@@ -430,7 +430,7 @@ def test_an_assessment_that_was_not_said_is_asked(conn, talk, said):
 
 
 def test_a_class_that_only_the_model_named_is_asked(conn, talk):
-    file_id = files.save(conn, T, "b.xlsx", demo_file("scores-demo.xlsx")).file_id
+    file_id = files.save(conn, T, "b.xlsx", sample_file("scores-mixed.xlsx")).file_id
     events = talk.say("Bu KSQ-2 ballarını köçür", replies(VALID["propose_scores"]), file_id=file_id)
     assert len(only(events, "choice").questions[0].options) == 5
 
@@ -443,7 +443,7 @@ def test_ways_to_say_a_title(said):
 
 
 def test_wrong_columns_go_back_to_the_model(conn, talk):
-    file_id = files.save(conn, T, "b.xlsx", demo_file("scores-demo.xlsx")).file_id
+    file_id = files.save(conn, T, "b.xlsx", sample_file("scores-mixed.xlsx")).file_id
     wrong = call(
         "propose_scores", class_name="7B", assessment="KSQ-2", **{**COLUMNS, "score_col": "B"}
     )

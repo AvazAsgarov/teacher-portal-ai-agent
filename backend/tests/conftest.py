@@ -24,7 +24,7 @@ os.environ["LLM_MODE"] = "offline"
 
 from app import db, seed  # noqa: E402
 
-T = seed.DEMO_TEACHER_ID
+T = seed.TEACHER_ID
 TUE = date(2027, 2, 2)
 
 

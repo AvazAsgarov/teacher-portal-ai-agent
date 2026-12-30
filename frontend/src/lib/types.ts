@@ -1,4 +1,4 @@
-// Mirrors backend/app/contracts.py.
+// Mirrors backend/app/contracts.py and the replies of backend/app/routes.
 export type Status = 'present' | 'absent' | 'late' | 'excused'
 export type Kind = 'attendance' | 'substitution' | 'scores'
 export interface Option { value: string; label: string }

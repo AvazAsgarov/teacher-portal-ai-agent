@@ -6,17 +6,17 @@ import json
 import pytest
 from conftest import T
 from test_agent import (
-    A1,
-    A1_CALL,
+    ATTENDANCE,
+    ATTENDANCE_CALL,
     KSQ2,
     TIMETABLE,
     VALID,
     attendance,
     call,
-    demo_file,
     only,
     pupils,
     replies,
+    sample_file,
     statuses,
     substitution,
     talk,  # noqa: F401  the fixture
@@ -53,7 +53,7 @@ def warnings(event) -> str:
     ],
 )
 def test_a_typed_answer_keeps_the_other_pupils(talk, said, pupil, third, fourth):  # noqa: F811
-    talk.say(A1, replies(A1_CALL))
+    talk.say(ATTENDANCE, replies(ATTENDANCE_CALL))
     card = only(talk.say(said), "card")
     assert talk.client.asked == []
     assert statuses(card) == BOTH_7B | {(3, pupil): third, (4, pupil): fourth}
@@ -64,13 +64,13 @@ def test_a_typed_answer_keeps_the_other_pupils(talk, said, pupil, third, fourth)
     "said", ["Kərimli yox, Vəliyeva", "Aysu gecikib", "Kərimli yoxdur, Vəliyeva da yoxdur"]
 )
 def test_an_answer_that_fits_no_single_option_is_not_guessed(talk, said):  # noqa: F811
-    talk.say(A1, replies(A1_CALL))
+    talk.say(ATTENDANCE, replies(ATTENDANCE_CALL))
     talk.say(said, Reply(text="Hansı Aysu?"))
     assert len(talk.client.asked) == 1
 
 
 def test_a_card_that_replaces_a_question_names_whom_it_lacks(conn, talk):  # noqa: F811
-    talk.say(A1, replies(A1_CALL))
+    talk.say(ATTENDANCE, replies(ATTENDANCE_CALL))
     card = only(
         talk.say("7B-də Leyla gecikib", replies(attendance(pupils("7B", "late", "Leyla")))), "card"
     )
@@ -84,7 +84,7 @@ def test_a_card_that_replaces_a_question_names_whom_it_lacks(conn, talk):  # noq
 
 
 def test_other_questions_do_not_make_it_forget(talk):  # noqa: F811
-    talk.say(A1, replies(A1_CALL))
+    talk.say(ATTENDANCE, replies(ATTENDANCE_CALL))
     again = replies(attendance(pupils(None, "late", "Aysu")))
     question = only(talk.say("Aysu gecikib", again), "choice").questions[0]
     card = only(talk.choose(**{question.id: question.options[0].value}), "card")
@@ -216,7 +216,7 @@ def test_a_foreign_class_is_refused_even_with_a_known_name(talk):  # noqa: F811
 
 
 def test_one_score_is_not_a_new_card(conn, talk):  # noqa: F811
-    file_id = files.save(conn, T, "b.xlsx", demo_file("scores-demo.xlsx")).file_id
+    file_id = files.save(conn, T, "b.xlsx", sample_file("scores-mixed.xlsx")).file_id
     first = only(talk.say(KSQ2, replies(VALID["propose_scores"]), file_id=file_id), "card")
     events = talk.say("Samirin balı 95 olsun", replies(VALID["propose_scores"]))
     assert "Samir Bağırov" in only(events, "text").text and "kart" in only(events, "text").text

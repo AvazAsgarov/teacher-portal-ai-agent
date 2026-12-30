@@ -106,8 +106,6 @@ SCHEMA = {
         heard text,
         utterance text,
         answer text,
-        teacher_edits text,
-        final_action text,
         error text,
         rating text,
         comment text,

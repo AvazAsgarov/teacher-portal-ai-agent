@@ -12,7 +12,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 _LLM_OFF = os.environ.get("LLM_API_KEY") == ""
 load_dotenv(BACKEND.parent / ".env")
 
-HOST = "127.0.0.1"  # local demo only: never exposed to the network
+HOST = "127.0.0.1"  # this machine only: there is no sign-in
 PORT = 8000
 DB_PATH = str(BACKEND / "portal.db")
 

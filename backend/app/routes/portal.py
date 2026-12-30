@@ -19,7 +19,7 @@ TeacherId = Annotated[int, Depends(deps.current_teacher)]
 
 
 def _day(value: str | None) -> date:
-    """A query date written as YYYY-MM-DD; the demo date when there is none."""
+    """A query date written as YYYY-MM-DD; today when there is none."""
     if value is None:
         return clock.today()
     # FastAPI would read a number as a timestamp and answer errors in English.

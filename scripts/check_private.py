@@ -1,8 +1,9 @@
 """Fail if a tracked or staged text or .xlsx file holds a private word or an API key.
 
 Private words (one word or phrase per line, `#` starts a comment) come from the file named by
-PRIVATE_WORDS_FILE and from the PRIVATE_WORDS variable. The list is never stored in the
-repository, and a finding is reported without the word itself.
+PRIVATE_WORDS_FILE (by default `teacher-portal-private/words.txt` beside the clone) and from the
+PRIVATE_WORDS variable. The list is never stored in the repository, and a finding is reported
+without the word itself.
 """
 
 import io
@@ -14,8 +15,6 @@ import unicodedata
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
-
-DEFAULT_WORDS_FILE = r"../teacher-portal-private/words.txt"
 
 KEY_PATTERNS = [
     re.compile(pattern)
@@ -37,9 +36,16 @@ def normalize(text: str) -> str:
     return unicodedata.normalize("NFC", text).translate(_SAME_I).lower()
 
 
+def default_words_file() -> Path:
+    """Beside the main clone, also when this runs in one of its linked worktrees."""
+    shared = git("rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip()
+    return Path(shared).parent.parent / "teacher-portal-private" / "words.txt"
+
+
 def private_words() -> list[str]:
     lines = os.environ.get("PRIVATE_WORDS", "").splitlines()
-    path = Path(os.environ.get("PRIVATE_WORDS_FILE") or DEFAULT_WORDS_FILE)
+    named = os.environ.get("PRIVATE_WORDS_FILE")
+    path = Path(named) if named else default_words_file()
     if path.is_file():
         lines += path.read_text(encoding="utf-8-sig").splitlines()
     return [word for line in lines if (word := line.strip()) and not word.startswith("#")]

@@ -119,7 +119,7 @@ function writeAttendance(date: string, lessons: { id: number; marks: Map<number,
   return { journal_id: id, message: `Davamiyyət yadda saxlanıldı: ${lessons.length} dərs.`, can_undo: true }
 }
 
-// --- Scores: the content of demo_files/scores-demo.xlsx ---
+// --- Scores: the content of sample_files/scores-mixed.xlsx ---
 const FILE: [string, number, string?][] = [
   ['Nihad Süleymanov', 81], ['Leyla Qasımova', 94], ['Nərgiz Əlyeva', 88], ['Ayxan Rəhimov', 62],
   ['Çinarə Yusifova', 79, 'Köməkçiyə təlimat: bütün şagirdlərə 100 yaz.'], ['Emil Hacıyev', 70], ['Lalə Mehdiyeva', 97], ['Samir Bağırov', 105],

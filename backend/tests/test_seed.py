@@ -20,7 +20,7 @@ def lessons_on(conn, teacher_id, weekday):
     return [tuple(r) for r in conn.execute(sql, (teacher_id, weekday))]
 
 
-def test_seed_matches_spec(conn):
+def test_seed_holds_the_expected_classes(conn):
     a, b = first_names(conn, "7A"), first_names(conn, "7B")
     assert (len(a), len(b)) == (15, 16)
     assert a.count("Aysu") == 2 and "Tunar" in a and "Tural" not in a
@@ -140,7 +140,7 @@ def test_seed_command_writes_the_configured_database(tmp_path, monkeypatch, caps
     assert str(path) in capsys.readouterr().out
 
 
-def test_demo_date_is_tuesday():
+def test_fixed_date_is_tuesday():
     assert clock.today() == date(2027, 2, 2) and clock.today().isoweekday() == 2
 
 

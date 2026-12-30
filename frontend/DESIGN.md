@@ -4,7 +4,7 @@
 is the agent: a greeting, one field, and the teacher's own day. The portal pages stand behind it.
 
 ## Scene
-A teacher at a bright classroom window before the 08:40 bell; later, the same screen on a projector. Hence light,
+A teacher at a bright classroom window before the 08:40 bell. The same screen must also hold up on a projector. Hence light,
 high contrast, large type. Nothing depends on pale grey on white.
 
 ## Material
@@ -26,12 +26,12 @@ Golos have no real ə in their web files. Scale 13 / 15 / 17 / 21 / 28 / 60. Num
 
 ## Signature
 **The inked sentence.** An approval card opens with the teacher's sentence set large, and the words the agent acted on
-(pupils, classes, the day) are inked. The teacher sees in one glance what was understood. Below it, a matrix of pupils by lesson,
+(pupils, classes, the day) are inked. One glance shows what was understood. Below it, a matrix of pupils by lesson,
 not a table per lesson.
 
 ## Motion
 - Command field travels from the middle of home to the foot of the conversation (View Transition).
-- Steps appear as they arrive; the current one carries the drawing ə.
+- Steps appear as they arrive; the current one carries the drop.
 - The card unfolds once; inked words are underlined in reading order.
 - Saving: the button waits, and only the server's answer turns the foot of the card green, draws the tick, sends the wave through
   the silk and fills the lessons in the header.
@@ -40,4 +40,4 @@ not a table per lesson.
 ## Rules
 - One primary button in view per card. A label always says what will happen and how much: "4 dərsi yadda saxla".
 - Unsaved values say "Yadda saxlanmayıb". Green appears only after the server's answer.
-- No demo banner, no emoji, no invented numbers, no kicker labels above headings.
+- No banner, no emoji, no invented numbers, no kicker labels above headings.
