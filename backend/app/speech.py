@@ -1,5 +1,6 @@
 """Azerbaijani speech to text with ElevenLabs Scribe. Audio and transcripts are never stored."""
 
+import asyncio
 import logging
 import sqlite3
 
@@ -8,10 +9,11 @@ import httpx
 from app import config
 
 URL = "https://api.elevenlabs.io/v1/speech-to-text"
+# For the whole transcription, the retry included.
 TIMEOUT_SECONDS = 15.0
 MAX_KEYTERMS = 100
 # Replies that may mean the plan rejected the key terms.
-KEYTERMS_REJECTED = {400, 402, 403, 422}
+KEYTERMS_REJECTED = {400, 403, 422}
 UNAVAILABLE = "Səs xidməti işləmir. Mətnlə yaza bilərsiniz."
 
 log = logging.getLogger(__name__)
@@ -48,28 +50,40 @@ async def transcribe(audio: bytes, mime: str, keyterms: list[str]) -> str:
     """Return the words heard, or an empty string when there are none."""
     key = _api_key()
     if not key:
+        log.warning("Speech service not used: no API key")
         raise SpeechUnavailable
-    data: dict[str, str | list[str]] = {"model_id": "scribe_v3", "language_code": "aze"}
+    data: dict[str, str | list[str]] = {
+        "model_id": "scribe_v3",
+        "language_code": "aze",
+        "tag_audio_events": "false",  # otherwise silence may come back as "(noise)"
+    }
     if keyterms:
         data["keyterms"] = keyterms[:MAX_KEYTERMS]
     files = {"file": ("recording", audio, mime)}
     try:
-        async with httpx.AsyncClient(
-            transport=_transport, timeout=TIMEOUT_SECONDS, headers={"xi-api-key": key}
-        ) as client:
+        async with (
+            asyncio.timeout(TIMEOUT_SECONDS),
+            httpx.AsyncClient(
+                transport=_transport, timeout=TIMEOUT_SECONDS, headers={"xi-api-key": key}
+            ) as client,
+        ):
             response = await client.post(URL, data=data, files=files)
             if keyterms and response.status_code in KEYTERMS_REJECTED:
                 log.warning(
-                    "Speech request with key terms rejected (HTTP %s); retrying without them",
+                    "Speech key terms may have been rejected (HTTP %s); retrying without them",
                     response.status_code,
                 )
                 del data["keyterms"]
                 response = await client.post(URL, data=data, files=files)
         response.raise_for_status()
-        text = response.json()["text"]
-    except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+    except (httpx.HTTPError, TimeoutError, ValueError) as error:
         log.warning("Speech service failed (%s)", type(error).__name__)
         raise SpeechUnavailable from None
+    try:
+        text = response.json()["text"]
+    except (ValueError, KeyError, TypeError):
+        text = None
     if not isinstance(text, str):
+        log.warning("Speech service sent an unexpected reply")
         raise SpeechUnavailable
     return text.strip()

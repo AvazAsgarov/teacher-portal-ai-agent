@@ -1,23 +1,25 @@
 import asyncio
-import builtins
 import logging
+import os
 import sqlite3
+import sys
 import tempfile
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from app import speech
 from app.deps import current_teacher, get_conn
-from app.routes.speech import router
+from app.routes.speech import _read_audio, router
 
 NOT_HEARD = "Eşidilmədi. Yenidən deyin və ya yazın."
 UNAVAILABLE = "Səs xidməti işləmir. Mətnlə yaza bilərsiniz."
 TOO_LARGE = "Səs yazısı çox böyükdür. Daha qısa deyin və ya yazın."
+WRONG_TYPE = "Bu fayl səs yazısı deyil. Yenidən yazın və ya mətnlə yazın."
 KEY = "test-key-not-real"
 LIMIT = 5 * 1024 * 1024
 
@@ -93,7 +95,11 @@ def test_request_has_the_required_fields(api):
     assert request.headers["xi-api-key"] == KEY
     assert request.headers["content-type"].startswith("multipart/form-data")
     body = request.content.decode()
-    for name, value in [("model_id", "scribe_v3"), ("language_code", "aze")]:
+    for name, value in [
+        ("model_id", "scribe_v3"),
+        ("language_code", "aze"),
+        ("tag_audio_events", "false"),
+    ]:
         assert f'name="{name}"\r\n\r\n{value}\r\n' in body
     assert body.count('name="keyterms"') == 2
     assert 'name="file"' in body and "Content-Type: audio/webm" in body and "sound" in body
@@ -130,7 +136,7 @@ def test_rejected_keyterms_are_retried_once_without_them(api, caplog, status):
     with caplog.at_level(logging.WARNING):
         assert run(["Aysu"]) == "salam"
     assert len(sent) == 2
-    assert "key terms" in caplog.text
+    assert "key terms may have been rejected" in caplog.text
     assert not any(secret in caplog.text for secret in (KEY, "Aysu", "salam"))
 
 
@@ -197,18 +203,91 @@ def test_over_5_mb_is_refused(api, client, declared):
     assert (response.status_code, response.json()) == (413, {"detail": TOO_LARGE})
 
 
+_opened_for_writing: list[str] | None = None
+
+
+def _audit(event: str, args: tuple[Any, ...]) -> None:
+    """Record files opened for writing while a test is watching. A hook cannot be removed."""
+    if _opened_for_writing is None or event != "open":
+        return
+    path, mode, flags = args
+    writes = set(mode or "") & set("wax+") or flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT)
+    if writes and "__pycache__" not in str(path):
+        _opened_for_writing.append(str(path))
+
+
+sys.addaudithook(_audit)
+
+
 def test_audio_is_not_written_to_disk(api, client, monkeypatch):
     api(heard("salam"))
-    real_open = builtins.open
-
-    def read_only_open(file: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
-        assert not set(mode) & set("wax+"), "a file was opened for writing"
-        return real_open(file, mode, *args, **kwargs)
-
-    def forbidden(*args: Any, **kwargs: Any) -> None:
-        pytest.fail("a temporary file was used")
-
-    monkeypatch.setattr(builtins, "open", read_only_open)
-    monkeypatch.setattr(tempfile, "mkstemp", forbidden)
-    monkeypatch.setattr(tempfile.SpooledTemporaryFile, "rollover", forbidden)
+    seen: list[str] = []
+    monkeypatch.setattr(sys.modules[__name__], "_opened_for_writing", seen)
     assert post(client, bytes(3 * 1024 * 1024)).status_code == 200
+    assert seen == []
+    with tempfile.TemporaryFile():  # the hook does notice a write
+        pass
+    assert seen
+
+
+@pytest.mark.parametrize("mime", ["audio/webm;codecs=opus", "Audio/MP4", "video/webm"])
+def test_recording_content_types_are_accepted(api, client, mime):
+    api(heard("salam"))
+    response = client.post("/api/transcribe", content=b"sound", headers={"content-type": mime})
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("mime", ["text/plain", "video/mp4", "application/json", None])
+def test_other_content_types_are_refused(api, client, mime):
+    headers = {"content-type": mime} if mime else {}
+    response = client.post("/api/transcribe", content=b"sound", headers=headers)
+    assert (response.status_code, response.json()) == (415, {"detail": WRONG_TYPE})
+
+
+def test_reading_stops_at_the_limit():
+    read = 0
+
+    async def receive() -> dict[str, Any]:
+        nonlocal read
+        read += 1
+        return {"type": "http.request", "body": bytes(1024 * 1024), "more_body": read < 20}
+
+    request = Request({"type": "http", "method": "POST", "headers": []}, receive)
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(_read_audio(request))
+    assert (refused.value.status_code, read) == (413, 6)
+
+
+def test_payment_required_is_not_retried(api):
+    sent = api(lambda r: httpx.Response(402))
+    with pytest.raises(speech.SpeechUnavailable):
+        run(["Aysu"])
+    assert len(sent) == 1
+
+
+def test_one_time_limit_covers_the_retry(api, monkeypatch):
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.3)
+        if b'name="keyterms"' in await request.aread():
+            return httpx.Response(400)
+        return httpx.Response(200, json={"text": "salam"})
+
+    monkeypatch.setattr(speech, "_transport", httpx.MockTransport(slow))
+    monkeypatch.setattr(speech, "TIMEOUT_SECONDS", 0.45)
+    with pytest.raises(speech.SpeechUnavailable):
+        run(["Aysu"])
+
+
+def test_missing_key_is_logged(api, caplog, monkeypatch):
+    monkeypatch.setattr(speech, "_api_key", lambda: "")
+    with pytest.raises(speech.SpeechUnavailable):
+        run(["Aysu"])
+    assert "no API key" in caplog.text and "Aysu" not in caplog.text
+
+
+@pytest.mark.parametrize("body", [{"words": "gizli"}, {"text": ["gizli"]}, ["gizli"]])
+def test_unexpected_reply_is_logged(api, caplog, body):
+    api(lambda r: httpx.Response(200, json=body))
+    with pytest.raises(speech.SpeechUnavailable):
+        run()
+    assert "unexpected reply" in caplog.text and "gizli" not in caplog.text

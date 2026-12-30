@@ -12,6 +12,8 @@ MAX_AUDIO_BYTES = 5 * 1024 * 1024
 NOT_HEARD = "Eşidilmədi. Yenidən deyin və ya yazın."
 TOO_LARGE = "Səs yazısı çox böyükdür. Daha qısa deyin və ya yazın."
 
+WRONG_TYPE = "Bu fayl səs yazısı deyil. Yenidən yazın və ya mətnlə yazın."
+
 router = APIRouter()
 
 
@@ -35,10 +37,14 @@ async def transcribe_recording(
 
     The text goes back to the browser for the teacher to check; nothing else happens here.
     """
+    mime = request.headers.get("content-type", "")
+    kind = mime.split(";")[0].strip().lower()
+    # Some browsers label a voice-only recording video/webm.
+    if not (kind.startswith("audio/") or kind == "video/webm"):
+        raise HTTPException(415, WRONG_TYPE)
     audio = await _read_audio(request)
     if not audio:
         raise HTTPException(422, NOT_HEARD)
-    mime = request.headers.get("content-type", "application/octet-stream")
     try:
         text = await transcribe(audio, mime, keyterms_for(conn, teacher_id))
     except SpeechUnavailable as error:
