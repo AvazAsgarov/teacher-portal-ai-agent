@@ -373,12 +373,25 @@ def _check_date(day: date) -> None:
         raise _Refusal("future_date", "Gələcək tarix üçün davamiyyət qeyd etmək olmaz.")
 
 
-def _is_open(conn: sqlite3.Connection, teacher_id: int, base: AttendanceCard) -> bool:
+def _checked_base(
+    conn: sqlite3.Connection, teacher_id: int, day: date, base: AttendanceCard
+) -> AttendanceCard | None:
+    """The open card to correct, or None if it is already saved: then the saved data counts."""
     row = conn.execute(
-        "select status from proposals where id = ? and teacher_id = ?",
+        "select status, created_at from proposals where id = ? and teacher_id = ?",
         (base.proposal_id, teacher_id),
     ).fetchone()
-    return row is not None and row["status"] == "open"
+    if row is not None and row["status"] == "confirmed":
+        return None
+    if row is None or row["status"] != "open" or proposals.is_old(row):
+        raise _Refusal(
+            "base_not_open", "Düzəliş etdiyiniz kart artıq açıq deyil. Bütün qeydi yenidən deyin."
+        )
+    if base.date != day:
+        raise _Refusal(
+            "base_not_open", "Açıq kart başqa tarix üçündür. Bu tarix üçün bütün qeydi deyin."
+        )
+    return base
 
 
 def _last_lesson_day(
@@ -443,8 +456,8 @@ def _propose(
     _check_date(day)
     if not classes:
         raise _Refusal("nothing_to_do", "Hansı sinif və ya şagird olduğunu yazın.")
-    if base and (base.date != day or not _is_open(conn, teacher_id, base)):
-        base = None
+    if base:
+        base = _checked_base(conn, teacher_id, day, base)
     named = {c.class_name for c in classes if c.class_name}
     for class_name in named:
         portal.class_for(conn, teacher_id, class_name)

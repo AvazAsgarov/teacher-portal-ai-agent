@@ -302,6 +302,32 @@ def test_new_absence_covers_the_day_when_one_lesson_is_saved(conn: sqlite3.Conne
     assert [new_status(card, "Leyla", p) for p in (1, 2)] == ["absent", "absent"]
 
 
+@pytest.mark.parametrize("ending", ["cancelled", "superseded", "expired", "old", "other date"])
+def test_correcting_a_card_that_is_not_open_is_refused(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    base = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad", "Leyla"])]))
+    day = TUE
+    if ending == "old":
+        later = clock.utc() + timedelta(minutes=15, seconds=1)
+        monkeypatch.setattr(clock, "utc", lambda: later)
+    elif ending == "other date":
+        day = WED_BEFORE
+    else:
+        conn.execute("update proposals set status = ?", (ending,))
+        conn.commit()
+    found = outcome(conn, T, day, [late("7B", "Leyla")], "yox, Leyla gecikib", base=base)
+    assert isinstance(found, Refused) and found.code == "base_not_open"
+    assert rows(conn, "proposals") == 1
+
+
+def test_correcting_a_confirmed_card_uses_the_saved_data(conn: sqlite3.Connection) -> None:
+    base = card_of(propose(conn, T, TUE, [ca("7B", ["Nihad", "Leyla"])]))
+    confirm(conn, T, base.proposal_id, None)
+    card = propose(conn, T, TUE, [late("7B", "Leyla")], "yox, Leyla gecikib", base=base).card
+    assert new_status(card, "Nihad", 1) == "absent" and new_status(card, "Leyla", 1) == "late"
+
+
 def test_note_survives_a_correction_of_another_pupil(conn: sqlite3.Connection) -> None:
     wanted = ca("7B", ["Nihad"])
     wanted["exceptions"][0]["note"] = "xəstədir"  # type: ignore[index]

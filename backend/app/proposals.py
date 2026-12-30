@@ -188,7 +188,8 @@ def _set_status(conn: sqlite3.Connection, proposal_id: int, status: str) -> None
     conn.execute("update proposals set status = ? where id = ?", (status, proposal_id))
 
 
-def _is_old(row: sqlite3.Row) -> bool:
+def is_old(row: sqlite3.Row) -> bool:
+    """Whether an open proposal has passed its time limit."""
     return clock.utc() - datetime.fromisoformat(row["created_at"]) > MAX_AGE
 
 
@@ -208,7 +209,7 @@ def confirm(
             raise Superseded
         if row["status"] in ("cancelled", "undone"):
             raise Closed
-        expired = row["status"] == "expired" or _is_old(row)
+        expired = row["status"] == "expired" or is_old(row)
         if expired:
             _set_status(conn, proposal_id, "expired")
         else:
