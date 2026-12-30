@@ -25,6 +25,7 @@ _SHEET_ROWS = 1_048_576  # the most an Excel sheet can have
 _MAX_VISITED = 5_000_000  # cells walked through, empty ones included
 _CHUNK = 64 * 1024
 _MAX_TEXT = 100  # characters of one cell shown to the model
+_MAX_SHEET_TEXT = 60_000
 _ABSENT = {"", "-", "–", "—", "q/b", "qb", "q.b", "q.b."}
 # Parts of a number format that are shown as they are: "text", \x, _x and *x.
 _LITERAL = re.compile(r'"[^"]*"|[\\_*].')
@@ -55,6 +56,7 @@ class Table:
 
     sheet: str
     cells: dict[tuple[int, int], Cell]
+    other_sheets: tuple[str, ...] = ()  # other visible sheets that are filled; they are not read
 
 
 class ColumnMap(BaseModel):
@@ -137,6 +139,20 @@ def _read_cells(formulas: Any, values: Any) -> dict[tuple[int, int], Cell]:
     return cells
 
 
+def _other_filled(others: list[Any]) -> tuple[str, ...]:
+    """The names of the sheets with any value. One too large to walk through counts as filled."""
+    names: list[str] = []
+    visited = 0
+    for sheet in others:
+        sheet.reset_dimensions()
+        for row in sheet.iter_rows():
+            visited += 1 + len(row)
+            if visited > _MAX_VISITED or any(cell.value not in (None, "") for cell in row):
+                names.append(sheet.title)
+                break
+    return tuple(names)
+
+
 def read_table(data: bytes) -> Table:
     """Read the sheet that was open when the file was saved, or else the first filled one."""
     data = _safe_copy(data)
@@ -148,12 +164,11 @@ def read_table(data: bytes) -> Table:
         active = formulas.active
         if active in sheets:
             sheets = [active, *(s for s in sheets if s is not active)]
-        for sheet in sheets:
-            if sheet.sheet_state != "visible":
-                continue
+        visible = [s for s in sheets if s.sheet_state == "visible"]
+        for index, sheet in enumerate(visible):
             cells = _read_cells(sheet, values[sheet.title])
             if cells:
-                return Table(sheet.title, cells)
+                return Table(sheet.title, cells, _other_filled(visible[index + 1 :]))
     except BadFile:
         raise
     except Exception as error:  # openpyxl fails in many ways on a damaged file
@@ -182,12 +197,25 @@ def sheet_text(table: Table) -> str:
     for (row, column), cell in sorted(table.cells.items()):
         if cell.formula:
             shown = "<formula>"
-        elif isinstance(cell.value, str):
-            shown = json.dumps(_text(cell)[:_MAX_TEXT], ensure_ascii=False)
         else:
-            shown = _text(cell)[:_MAX_TEXT]
+            text = _text(cell)
+            shown = text[:_MAX_TEXT]
+            if isinstance(cell.value, str):
+                shown = json.dumps(shown, ensure_ascii=False)
+            if len(text) > _MAX_TEXT:
+                shown += "[cut]"
         lines.setdefault(row, []).append(f"{get_column_letter(column)}{row}={shown}")
-    return "\n".join(" ".join(line) for line in lines.values())
+
+    kept: list[str] = []
+    length = 0
+    for row, parts in lines.items():
+        line = " ".join(parts)
+        length += len(line) + 1
+        if length > _MAX_SHEET_TEXT - 100:  # room for the mark
+            kept.append(f"[cut: rows {row} to {max(lines)} are not shown]")
+            break
+        kept.append(line)
+    return "\n".join(kept)
 
 
 def _column(letters: str) -> int:

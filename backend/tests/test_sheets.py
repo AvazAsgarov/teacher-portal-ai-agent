@@ -263,3 +263,24 @@ def test_only_stored_and_deflated_entries_are_accepted() -> None:
             new.writestr(name, old.read(name), compress_type=zipfile.ZIP_BZIP2)
     with pytest.raises(BadFile):
         sheets.read_table(out.getvalue())
+
+
+def test_other_filled_sheets_are_named() -> None:
+    workbook = Workbook()
+    workbook.active.title = "7B"
+    workbook.active.append(["x"])
+    workbook.create_sheet("7A").append(["y"])
+    workbook.create_sheet("Boş")
+    hidden = workbook.create_sheet("Gizli")
+    hidden.append(["z"])
+    hidden.sheet_state = "hidden"
+    table = sheets.read_table(saved(workbook))
+    assert (table.sheet, table.other_sheets) == ("7B", ("7A",))
+
+
+def test_long_cells_and_long_sheets_are_cut_and_marked() -> None:
+    text = sheets.sheet_text(sheets.read_table(book([["a" * 300, "b"]])))
+    assert text == 'A1="' + "a" * 100 + '"[cut] B1="b"'
+    full = sheets.sheet_text(sheets.read_table(book([["a" * 100] * 30] * 500)))
+    assert len(full) <= 60_000
+    assert full.splitlines()[-1].startswith("[cut: rows ")
