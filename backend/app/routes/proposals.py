@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Path
 from pydantic import BaseModel
 
 from app import attendance, proposals
@@ -16,6 +16,7 @@ from app.portal import NotAllowed
 router = APIRouter()
 Conn = Annotated[sqlite3.Connection, Depends(get_conn)]
 Teacher = Annotated[int, Depends(current_teacher)]
+RowId = Annotated[int, Path(le=2**63 - 1)]  # SQLite holds nothing larger
 
 
 class ManualAttendance(BaseModel):
@@ -43,7 +44,7 @@ def _http_errors() -> Iterator[None]:
 
 @router.post("/proposals/{proposal_id}/confirm")
 def confirm(
-    proposal_id: int,
+    proposal_id: RowId,
     conn: Conn,
     teacher_id: Teacher,
     edits: Annotated[dict[str, Any] | None, Body()] = None,
@@ -54,13 +55,13 @@ def confirm(
 
 
 @router.post("/proposals/{proposal_id}/cancel")
-def cancel(proposal_id: int, conn: Conn, teacher_id: Teacher) -> dict[str, Any]:
+def cancel(proposal_id: RowId, conn: Conn, teacher_id: Teacher) -> dict[str, Any]:
     with _http_errors():
         return proposals.cancel(conn, teacher_id, proposal_id)
 
 
 @router.post("/journal/{journal_id}/undo")
-def undo(journal_id: int, conn: Conn, teacher_id: Teacher) -> dict[str, Any]:
+def undo(journal_id: RowId, conn: Conn, teacher_id: Teacher) -> dict[str, Any]:
     with _http_errors():
         return proposals.undo(conn, teacher_id, journal_id)
 
