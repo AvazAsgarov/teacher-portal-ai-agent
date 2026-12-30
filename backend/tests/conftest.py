@@ -41,7 +41,12 @@ def conn() -> Iterator[sqlite3.Connection]:
 
 def ca(class_name: str, absent: list[str], periods: list[int] | None = None) -> dict[str, object]:
     """One class entry of an attendance request."""
-    return {"class_name": class_name, "absent": absent, "periods": periods}
+    return {
+        "class_name": class_name,
+        "periods": periods,
+        "others": "unspecified",
+        "exceptions": [{"name": n, "status": "absent", "note": None} for n in absent],
+    }
 
 
 def rows(conn: sqlite3.Connection, table: str, day: date | None = None) -> int:

@@ -64,7 +64,7 @@ SCHEMA = {
         status text not null,
         unique (lesson_id, date)""",
     "proposals": """
-        id integer primary key,
+        id integer primary key autoincrement,  -- never reused, not even after a reset
         teacher_id integer not null references teachers,
         conversation_id text,
         kind text not null check (kind in ('attendance', 'substitution', 'scores')),

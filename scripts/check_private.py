@@ -1,4 +1,4 @@
-"""Fail if a tracked or staged text file holds a private word or an API key.
+"""Fail if a tracked or staged text or .xlsx file holds a private word or an API key.
 
 Private words (one word or phrase per line, `#` starts a comment) come from the file named by
 PRIVATE_WORDS_FILE and from the PRIVATE_WORDS variable. The list is never stored in the
@@ -11,7 +11,9 @@ import re
 import subprocess
 import sys
 import unicodedata
+import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 DEFAULT_WORDS_FILE = r"../teacher-portal-private/words.txt"
 
@@ -84,6 +86,34 @@ def as_text(content: bytes) -> str | None:
     return content.decode("utf-8-sig", "replace")
 
 
+def xml_text(data: bytes) -> str:
+    """Every text and attribute value of an XML part, one per line."""
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError:
+        return as_text(data) or ""
+    lines: list[str] = []
+    for element in root.iter():
+        # A cell or comment may be split into differently formatted runs: join them.
+        if element.tag.rsplit("}", 1)[-1] in ("si", "is", "text"):
+            lines.append("".join(t.text or "" for t in element.iter() if t.tag.endswith("}t")))
+        lines.append(element.text or "")
+        lines.extend(element.attrib.values())
+    return "\n".join(lines)
+
+
+def xlsx_parts(content: bytes) -> list[tuple[str, str]]:
+    with zipfile.ZipFile(io.BytesIO(content)) as book:
+        return [(name, xml_text(book.read(name))) for name in book.namelist()]
+
+
+def texts(path: str, content: bytes) -> list[tuple[str, str]]:
+    """The texts inside a file, each with the name of its part ("" for a plain file)."""
+    if path.lower().endswith(".xlsx"):
+        return xlsx_parts(content)
+    return [("", as_text(content) or "")]
+
+
 def findings(files: list[tuple[str, bytes]], words: re.Pattern[str] | None) -> list[str]:
     found = []
     for path, content in files:
@@ -91,11 +121,19 @@ def findings(files: list[tuple[str, bytes]], words: re.Pattern[str] | None) -> l
         if words and words.search(normalize(path)):
             shown = words.sub("***", normalize(path))
             found.append(f"{shown}: private word in the file name")
-        for number, line in enumerate((as_text(content) or "").split("\n"), start=1):
-            if words and words.search(normalize(line)):
-                found.append(f"{shown}:{number}: private word")
-            if any(pattern.search(line) for pattern in KEY_PATTERNS):
-                found.append(f"{shown}:{number}: looks like an API key")
+        try:
+            parts = texts(path, content)
+        except Exception:  # a damaged or encrypted workbook cannot be checked, so it fails
+            found.append(f"{shown}: cannot be read")
+            continue
+        for part, text in parts:
+            for number, line in enumerate(text.split("\n"), start=1):
+                # Inside a workbook a line number means nothing: name the part instead.
+                where = f"{shown} ({part})" if part else f"{shown}:{number}"
+                if words and words.search(normalize(line)):
+                    found.append(f"{where}: private word")
+                if any(pattern.search(line) for pattern in KEY_PATTERNS):
+                    found.append(f"{where}: looks like an API key")
     return found
 
 
